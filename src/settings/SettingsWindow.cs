@@ -38,10 +38,10 @@ class SettingsWindow : IConversionEditor
     readonly ListBox pageList, appPages, conversionList, executableList;
     readonly Button save, cancel, deleteProgram, duplicateProgram, findSimilar;
     readonly CheckBox anyFolder;
-    readonly TextBox programName, executableVersion;
+    readonly TextBox programName, executableVersion, nameTemplate;
     readonly TextBlock status;
     readonly Expander executables;
-    readonly Popup choicePopup;
+    readonly Popup choicePopup, placeholderPopup;
 
     // Whether to close with unsaved changes. The tests replace it, because they must not open dialogs.
     internal Func<bool> ConfirmDiscard;
@@ -152,6 +152,8 @@ class SettingsWindow : IConversionEditor
         findSimilar = Find<Button>("findSimilar");
         status = Find<TextBlock>("status");
         choicePopup = Find<Popup>("choicePopup");
+        nameTemplate = Find<TextBox>("nameTemplate");
+        placeholderPopup = Find<Popup>("placeholderPopup");
         Find<TextBlock>("version").Text = "Version " + Program.VersionText;
         Find<TextBox>("settingsPath").Text = Settings.FilePath;
         conversionList.ItemsSource = conversionRows;
@@ -191,7 +193,12 @@ class SettingsWindow : IConversionEditor
         pageList.SelectionChanged += delegate { PageChosen(pageList, appPages); };
         appPages.SelectionChanged += delegate { PageChosen(appPages, pageList); };
 
-        conversionList.SelectionChanged += delegate { Find<ScrollViewer>("details").ScrollToTop(); };
+        conversionList.SelectionChanged += delegate
+        {
+            Find<ScrollViewer>("details").ScrollToTop();
+            RefreshName();
+        };
+        AddFileNames();
         conversionList.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
         {
             var row = conversionList.SelectedItem as ConversionRow;
@@ -387,6 +394,7 @@ class SettingsWindow : IConversionEditor
         ruleChoices.ForEach(delegate(RuleChoice choice) { choice.Update(); });
         programChoices.ForEach(delegate(ProgramChoice choice) { choice.Update(); });
         RefreshProgram();
+        RefreshName();
     }
 
     void Save()
@@ -629,7 +637,7 @@ class SettingsWindow : IConversionEditor
         {
             return;
         }
-        choicePopup.IsOpen = false;
+        choicePopup.IsOpen = placeholderPopup.IsOpen = false;
         bool conversions = page.Kind == PageKind.PasteToFile || page.Kind == PageKind.CopyFromFile;
         Find<Grid>("conversionsPage").Visibility = conversions ? Visibility.Visible : Visibility.Collapsed;
         Find<ScrollViewer>("programPage").Visibility = page.Kind == PageKind.Program ? Visibility.Visible : Visibility.Collapsed;
@@ -663,12 +671,15 @@ class SettingsWindow : IConversionEditor
     {
         Find<TextBlock>("conversionsTitle").Text = PageRow.TitleOf(toFile);
         Find<TextBlock>("conversionsHint").Text = toFile
-            ? "Paste as file saves what you copied, in the first format below that fits. To change the order, drag a row or press Alt+Up or Alt+Down."
+            ? "Paste as file saves what you copied, in the first format below that fits. Drag a row, or press Alt+Up or Alt+Down, to change the order."
             : "Copy a file in Explorer and paste its contents into a program. The file stays on the clipboard, too.";
         Find<TextBlock>("programColumn").Text = toFile ? "Copied in" : "Pasted in";
         AutomationProperties.SetName(conversionList, PageRow.TitleOf(toFile));
 
         filling = true;
+        Find<Grid>("fileNames").Visibility = toFile ? Visibility.Visible : Visibility.Collapsed;
+        nameTemplate.Text = draft.NameTemplate;
+        nameTemplate.CaretIndex = nameTemplate.Text.Length;
         conversionRows.Clear();
         List<Rule> rules = draft.Rules.FindAll(delegate(Rule rule) { return (rule.Conversion is ClipboardToFile) == toFile; });
         if (!toFile)
@@ -895,6 +906,98 @@ class SettingsWindow : IConversionEditor
             element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
         return (T)element;
+    }
+
+    // ---- The names of new files ------------------------------------------------------------------------
+
+    void AddFileNames()
+    {
+        nameTemplate.TextChanged += delegate
+        {
+            if (!filling)
+            {
+                draft.NameTemplate = nameTemplate.Text;
+                Edited();
+            }
+        };
+        var choices = new List<PlaceholderChoice>();
+        foreach (string[] placeholder in new[]
+        {
+            new[] { "{type}", "Kind of content, such as Image or Table" }, new[] { "{date}", "2026-12-31" }, new[] { "{time}", "23-59-59" },
+            new[] { "{program}", "Where it was copied, such as Word" }, new[] { "{text}", "Beginning of the copied text, if there is any" },
+            new[] { "{folder}", "Folder in which it is saved" }, new[] { "{n}", "Number that is not used yet: 1, 2, 3" }
+        })
+        {
+            string text = placeholder[0];
+            choices.Add(new PlaceholderChoice(text, placeholder[1], delegate { InsertPlaceholder(text); }));
+        }
+        choices.Add(new PlaceholderChoice("Default", FileNames.Default, delegate
+        {
+            placeholderPopup.IsOpen = false;
+            nameTemplate.Text = FileNames.Default;
+            nameTemplate.CaretIndex = nameTemplate.Text.Length;
+        }));
+        ItemsControl list = Find<ItemsControl>("placeholderList");
+        list.ItemsSource = choices;
+        Find<Button>("insertPlaceholder").Click += delegate
+        {
+            placeholderPopup.IsOpen = true;
+            Window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+            {
+                list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            }));
+        };
+        placeholderPopup.Closed += delegate { if (nameTemplate.IsVisible) nameTemplate.Focus(); };
+        placeholderPopup.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                placeholderPopup.IsOpen = false;
+                e.Handled = true;
+            }
+        };
+    }
+
+    // In place of the selected text, and apart from the words and placeholders beside it
+    void InsertPlaceholder(string text)
+    {
+        placeholderPopup.IsOpen = false;
+        string all = nameTemplate.Text;
+        int start = nameTemplate.SelectionStart, end = start + nameTemplate.SelectionLength;
+        string before = start > 0 && (all[start - 1] == '}' || char.IsLetterOrDigit(all[start - 1])) ? " " : "",
+            after = end < all.Length && (all[end] == '{' || char.IsLetterOrDigit(all[end])) ? " " : "";
+        nameTemplate.SelectedText = before + text + after;
+        nameTemplate.CaretIndex = start + before.Length + text.Length;
+    }
+
+    // An example for the selected conversion, or what is wrong with the name
+    void RefreshName()
+    {
+        var row = conversionList.SelectedItem as ConversionRow;
+        if (row == null || !row.ToFile)
+        {
+            return;
+        }
+        var example = Find<TextBlock>("nameExample");
+        string problem = FileNames.Problem(draft.NameTemplate);
+        if (problem == "")
+        {
+            var conversion = (ClipboardToFile)row.Rule.Conversion;
+            ProgramEntry program = row.Rule.From.Find(delegate(ProgramEntry p) { return !IsSpecial(p) && !missing.Contains(p); });
+            var parts = new NameParts
+            {
+                Type = conversion.FileName, Program = program == null ? "Word" : program.Name, Folder = "Documents",
+                Text = conversion.MenuOnly ? "Notes on the plan" : "" // Without text on the clipboard, there is none.
+            };
+            example.Text = "Example: " + FileNames.Fill(draft.NameTemplate.Trim(), parts, new HashSet<string>(), new List<string> { conversion.Extension })
+                + conversion.Extension;
+        }
+        else
+        {
+            example.Text = problem;
+        }
+        example.ToolTip = example.Text;
+        example.SetResourceReference(TextBlock.ForegroundProperty, problem == "" ? "SubtleText" : "ErrorText");
     }
 
     // ---- Programs --------------------------------------------------------------------------------------
@@ -1459,7 +1562,9 @@ class SettingsWindow : IConversionEditor
         SetHelp("executableVersion", "Only this main version is used, such as 8 for Rhino 8. Leave it empty for all versions.");
         SetHelp("settingsPath", "Your settings are stored in this file. Without it, the defaults apply.");
         SetHelp("openFolder", "Opens the folder of the settings file in Explorer.");
-        SetHelp("restoreDefaults", "Fills in the default programs and conversions. Nothing changes until you save.");
+        SetHelp("nameTemplate", "The name of every new file, without its extension. The parts in { } are replaced when you paste. You can still change the name of each file then.");
+        SetHelp("insertPlaceholder", "Inserts a part that is replaced when you paste, such as the date or the program.");
+        SetHelp("restoreDefaults", "Fills in the default file name, programs and conversions. Nothing changes until you save.");
         SetHelp("save", "Saves all changes (Ctrl+S). They apply at once.");
         SetHelp("cancel", "Closes the window. If there are unsaved changes, it asks first.");
     }

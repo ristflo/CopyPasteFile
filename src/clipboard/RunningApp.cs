@@ -32,6 +32,16 @@ class RunningApp
         get { return path ?? (path = PathOf(id)); }
     }
 
+    // The name in the program file, or else the name of that file.
+    internal string Title
+    {
+        get
+        {
+            string title = Path == "" ? "" : ProgramFinder.Title(Path);
+            return title != "" ? title : processName;
+        }
+    }
+
     // The main version, or zero if it is not known.
     internal int Version
     {

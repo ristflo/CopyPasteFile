@@ -116,7 +116,7 @@ class CellsToCsvFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Cells copied in Excel, or a table in HTML"; } }
-    internal override string Creates { get { return "\"Table <date> <time>.csv\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .csv file (UTF-8)"; } }
     internal override string Limits { get { return "Up to one million cells"; } }
     internal override string FileName { get { return "Table"; } }
     internal override string Extension { get { return ".csv"; } }

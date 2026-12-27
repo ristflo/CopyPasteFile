@@ -1,6 +1,6 @@
 # CopyPasteFile
 
-CopyPasteFile adds **Paste as file** to the menu you get when you right-click an empty area in a Windows Explorer folder or on the desktop. It saves what is on the clipboard as a new file in that folder, for example `Rhino <date> <time>.3dm`, and selects the file with its name ready to be edited.
+CopyPasteFile adds **Paste as file** to the menu you get when you right-click a folder in Windows Explorer, an empty area in a folder, or the desktop. It saves what is on the clipboard as a new file there, for example `Rhino <date> <time>.3dm`, and selects the file with its name ready to be edited. You can choose how new files are named.
 
 | Copied | File |
 |---|---|
@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\make-portable.ps1
 
 ### Paste as file
 
-Right-click an empty area in a folder or on the desktop and choose **Paste as file**.
+Right-click an empty area in a folder or on the desktop and choose **Paste as file**. Or right-click a folder itself: the file is then saved in it, and the folder opens to show the new file.
 
 If the copied data can be saved in several formats, the file is first saved in the first one, and a small popup below the file name shows all of them. There are two ways to choose another:
 
@@ -77,6 +77,23 @@ If the copied data can be saved in several formats, the file is first saved in t
 The file is then replaced by one with the right contents, not just renamed. The popup disappears when you finish the name. The order of the conversions in the settings decides which format comes first.
 
 Finish choosing before copying something else. If the clipboard changes between choices or the saved file has been edited, the program keeps the existing contents. On file systems where Windows cannot provide a file identifier, only the first format is saved.
+
+### Names of new files
+
+New files are called `<type> <date> <time>`, for example `Image 2026-12-31 23-59-59.png`. To change that, open the page **Paste to file** of the settings and edit **File name**. **Insert** lists the parts that are replaced when you paste, and an example shows the result:
+
+| Part | Replaced by |
+|---|---|
+| `{type}` | the kind of content, such as Image, Table or Rhino |
+| `{date}`, `{time}` | the date and time of pasting, as `2026-12-31` and `23-59-59` |
+| `{program}` | the program in which it was copied, with its name in the settings |
+| `{text}` | the beginning of the copied text, up to 50 characters of its first line |
+| `{folder}` | the name of the folder in which the file is saved |
+| `{n}` | the lowest number for which the folder has no file with this name, whatever its type |
+
+For example, `{date:yyMMdd} {text}` gives `261231 Meeting notes.md`, and `{folder} {n:000}` gives `Site 001.png`, `Site 002.png` and so on. The date and the time take the [custom formats of .NET](https://learn.microsoft.com/dotnet/standard/base-types/custom-date-and-time-format-strings), and `{n}` zeros for its length.
+
+A part that is not known, such as the text of a copied picture, is left out together with the separator before it. Characters that a file name can't contain become spaces. If nothing is left, the default name is used. If a file with the same name and type exists, the new one gets a number, such as `(2)`.
 
 ### Paste with Ctrl+V
 
@@ -121,6 +138,7 @@ Click the icon in the notification area to open the settings. Right-click it to 
 Open **CopyPasteFile** from the Start menu, or click the icon in the notification area. The sidebar lists the pages.
 
 - **Paste to file** lists the conversions that save the clipboard as a file, **Copy from file** those that paste the contents of a copied file into a program. Turn each one on or off with its check box. Select a conversion to see below the list what it does, its limits and its programs; **Change…** chooses those.
+  - **File name** on **Paste to file** is how all new files are named; see [Names of new files](#names-of-new-files).
   - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. **menu only** marks the formats that Ctrl+V does not save.
   - **Copy from file** is grouped by the kind of content. Its order makes no difference.
 - **A page for each program** shows the conversions that are ticked or usual for it: which save something copied in it, and which paste a file into it. Explorer's page starts with the files saved and copied there. Conversions chosen for **Every program** are named below and changed on that page. Everything else is under **More conversions**. A conversion that is ticked but off has a link to turn it on, for all its programs.
@@ -137,6 +155,9 @@ The sidebar lists only the programs that Windows finds on this computer. The oth
 Changes apply as soon as you save. The window stays open. They are stored in `%LOCALAPPDATA%\Programs\CopyPasteFile\conversions.ini`, which you can also edit by hand:
 
 ```ini
+[File names]
+template = {type} {date} {time}
+
 [Programs]
 Explorer = explorer.exe
 Rhino 9 = Rhino.exe, version 9
@@ -255,7 +276,7 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 | Updates and the choice to run from a folder | `CopyPasteFile.state.ini` next to the program |
 | Updates | `updates\` next to the program, only while an update is installed |
 | Installed program | `%LOCALAPPDATA%\Programs\CopyPasteFile`, with `CopyPasteFile.lnk` in the Start menu |
-| Registry | under `HKCU\Software`: `Classes\Directory\Background\shell\CopyPasteFile` (the menu entry), and under `Microsoft\Windows\CurrentVersion`: `Uninstall\CopyPasteFile` and, if the background program is on, the value `CopyPasteFile` in `Run` |
+| Registry | under `HKCU\Software`: `Classes\Directory\Background\shell\CopyPasteFile` and `Classes\Directory\shell\CopyPasteFile` (the menu entries), and under `Microsoft\Windows\CurrentVersion`: `Uninstall\CopyPasteFile` and, if the background program is on, the value `CopyPasteFile` in `Run` |
 
 ## Troubleshooting
 
@@ -276,7 +297,7 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 | `src` | `Program.cs` starts the application and holds the version. |
 | `src\clipboard` | The background program: watching the clipboard, Ctrl+V and the icon in the notification area. |
 | `src\conversions` | The conversions, one class each. |
-| `src\explorer` | Creating the file and the popup with the formats. |
+| `src\explorer` | Creating and naming the file, and the popup with the formats. |
 | `src\settings` | The settings file, finding programs and the settings window. |
 | `src\setup` | Installing, updating and removing. |
 | `ui` | The window layouts and colors, embedded in the program. |
@@ -292,7 +313,7 @@ To add a conversion:
 
 The version is major.minor.patch and set in `src\Program.cs`; `app.manifest` repeats it. Raise the patch number for fixes, the minor number for new features and the major one for changes that break settings or habits. A release is tagged `v<version>` and carries the portable zip and its `.sha256` file; the program compares the tag with its own version. Attach the `.sha256` file before the zip.
 
-Command-line arguments: a folder (paste as a file there), `/settings`, `/hotkey` (the background program) and `/uninstall`. The program itself also uses `/install`, `/install-hotkey`, `/update` and `/after-update`. A build of the source code (with `src\Program.cs` in the program's folder or up to five folders above it) never updates or deletes itself. The tests of the setup use temporary folders and a registry key of their own.
+Command-line arguments: a folder (paste as a file there), `/into <folder>` (the same, and open the folder), `/settings`, `/hotkey` (the background program) and `/uninstall`. The program itself also uses `/install`, `/install-hotkey`, `/update` and `/after-update`. A build of the source code (with `src\Program.cs` in the program's folder or up to five folders above it) never updates or deletes itself. The tests of the setup use temporary folders and a registry key of their own.
 
 ## License
 

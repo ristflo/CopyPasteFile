@@ -91,7 +91,7 @@ class DrawingToSvgFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "SVG data"; } }
-    internal override string Creates { get { return "\"Drawing <date> <time>.svg\""; } }
+    internal override string Creates { get { return "One .svg file"; } }
     internal override string Limits { get { return "In Illustrator, turn on Include SVG Code under Preferences > Clipboard Handling"; } }
     internal override string FileName { get { return "Drawing"; } }
     internal override string Extension { get { return ".svg"; } }
@@ -211,7 +211,7 @@ class DrawingToPdfFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "PDF data"; } }
-    internal override string Creates { get { return "\"Drawing <date> <time>.pdf\""; } }
+    internal override string Creates { get { return "One .pdf file"; } }
     internal override string Limits { get { return "In Illustrator, PDF must be turned on under Preferences > Clipboard Handling"; } }
     internal override string FileName { get { return "Drawing"; } }
     internal override string Extension { get { return ".pdf"; } }
@@ -239,7 +239,7 @@ class DrawingToDwgFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "A temporary DWG file named on the clipboard"; } }
-    internal override string Creates { get { return "\"Drawing <date> <time>.dwg\""; } }
+    internal override string Creates { get { return "One .dwg file"; } }
     internal override string Limits { get { return "Up to 500 MB on a drive-letter path. The source chooses the DWG version"; } }
     internal override string FileName { get { return "Drawing"; } }
     internal override string Extension { get { return ".dwg"; } }

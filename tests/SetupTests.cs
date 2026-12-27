@@ -240,6 +240,14 @@ static class SetupTests
                 {
                     Check((string)command.GetValue("") == "\"" + installed + "\" \"%V\\.\"", "menu command");
                 }
+                using (RegistryKey menuOfFolders = root.OpenSubKey(Installation.FolderMenuKey))
+                using (RegistryKey command = menuOfFolders.OpenSubKey("command"))
+                {
+                    Check((string)command.GetValue("") == "\"" + installed + "\" /into \"%V\\.\"" && (string)menuOfFolders.GetValue("") == "Paste as file"
+                        && (string)menuOfFolders.GetValue("MultiSelectModel") == "Single", "menu command of a folder");
+                }
+                // A default value here would change what a double click on a folder does.
+                using (RegistryKey verbs = root.OpenSubKey(Path.GetDirectoryName(Installation.FolderMenuKey))) Check(verbs.ValueCount == 0, "the default action of folders stays");
                 using (RegistryKey app = root.OpenSubKey(Installation.AppKey))
                 {
                     Check((string)app.GetValue("DisplayVersion") == Program.VersionText && (string)app.GetValue("UninstallString") == "\"" + installed + "\" /uninstall", "installed apps entry");
@@ -252,7 +260,7 @@ static class SetupTests
 
                 BackgroundProgram.SetStartup(root, installed, true);
                 installation.Unregister(exe); // Another copy
-                Check(root.OpenSubKey(Installation.MenuKey) != null && root.OpenSubKey(Installation.AppKey) != null && File.Exists(installation.Shortcut), "entries of the installed copy stay");
+                Check(root.OpenSubKey(Installation.MenuKey) != null && root.OpenSubKey(Installation.FolderMenuKey) != null && root.OpenSubKey(Installation.AppKey) != null && File.Exists(installation.Shortcut), "entries of the installed copy stay");
 
                 RemovalPlan other = installation.PlanRemoval(exe, false);
                 Check(!other.Files.Any(delegate(string f) { return f.StartsWith(target) || f.EndsWith(".ini"); }) && other.Folders.Single() == from, "removal of the unpacked copy");
@@ -264,7 +272,7 @@ static class SetupTests
                 Check(loose.Folders.Count == 0 && !loose.Files.Contains(Path.Combine(downloads, AppFiles.Readme)), "other files and folders stay");
 
                 installation.Unregister(installed);
-                Check(root.OpenSubKey(Installation.MenuKey) == null && root.OpenSubKey(Installation.AppKey) == null && !File.Exists(installation.Shortcut), "entries removed");
+                Check(root.OpenSubKey(Installation.MenuKey) == null && root.OpenSubKey(Installation.FolderMenuKey) == null && root.OpenSubKey(Installation.AppKey) == null && !File.Exists(installation.Shortcut), "entries removed");
                 using (RegistryKey run = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
                 {
                     Check(run.ValueCount == 0, "sign-in entry removed");

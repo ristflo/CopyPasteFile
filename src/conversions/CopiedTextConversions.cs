@@ -85,7 +85,7 @@ class CellsToTsvFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Cells copied in Excel"; } }
-    internal override string Creates { get { return "\"Table <date> <time>.tsv\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .tsv file (UTF-8)"; } }
     internal override string Limits { get { return "Up to one million cells"; } }
     internal override string FileName { get { return "Table"; } }
     internal override string Extension { get { return ".tsv"; } }
@@ -117,7 +117,7 @@ class CellsToXmlFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Cells copied in Excel (XML Spreadsheet)"; } }
-    internal override string Creates { get { return "\"Spreadsheet <date> <time>.xml\""; } }
+    internal override string Creates { get { return "One .xml file"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Spreadsheet"; } }
     internal override string Extension { get { return ".xml"; } }
@@ -179,7 +179,7 @@ class CellsToTexFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Cells copied in Excel"; } }
-    internal override string Creates { get { return "\"Table <date> <time>.tex\" with a tabular environment"; } }
+    internal override string Creates { get { return "One .tex file with a tabular environment"; } }
     internal override string Limits { get { return "Up to one million cells. Line breaks in cells become spaces"; } }
     internal override string FileName { get { return "Table"; } }
     internal override string Extension { get { return ".tex"; } }
@@ -246,7 +246,7 @@ class FormattedTextToMdFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "HTML, or cells copied in Excel"; } }
-    internal override string Creates { get { return "\"Notes <date> <time>.md\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .md file (UTF-8)"; } }
     internal override string Limits { get { return "Pictures stay links to where they were"; } }
     internal override string FileName { get { return "Notes"; } }
     internal override string Extension { get { return ".md"; } }
@@ -306,7 +306,7 @@ class EquationToMmlFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "MathML"; } }
-    internal override string Creates { get { return "\"Equation <date> <time>.mml\""; } }
+    internal override string Creates { get { return "One .mml file"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Equation"; } }
     internal override string Extension { get { return ".mml"; } }
@@ -342,7 +342,7 @@ class FormattedTextToHtmlFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "HTML"; } }
-    internal override string Creates { get { return "\"Page <date> <time>.html\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .html file (UTF-8)"; } }
     internal override string Limits { get { return "Scripts are turned off. Pictures stay links to where they were"; } }
     internal override string FileName { get { return "Page"; } }
     internal override string Extension { get { return ".html"; } }
@@ -477,7 +477,7 @@ class FormattedTextToRtfFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Rich Text Format"; } }
-    internal override string Creates { get { return "\"Document <date> <time>.rtf\""; } }
+    internal override string Creates { get { return "One .rtf file"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Document"; } }
     internal override string Extension { get { return ".rtf"; } }
@@ -506,7 +506,7 @@ class JsonToJsonFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text that is a complete JSON object or list"; } }
-    internal override string Creates { get { return "\"Data <date> <time>.json\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .json file (UTF-8)"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Data"; } }
     internal override string Extension { get { return ".json"; } }
@@ -704,7 +704,7 @@ class DiffToPatchFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text that starts like the output of git diff"; } }
-    internal override string Creates { get { return "\"Changes <date> <time>.patch\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .patch file (UTF-8)"; } }
     internal override string Limits { get { return "The line endings stay as they were copied"; } }
     internal override string FileName { get { return "Changes"; } }
     internal override string Extension { get { return ".patch"; } }
@@ -739,7 +739,7 @@ class BoardToKicadFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text from KiCad's board editor"; } }
-    internal override string Creates { get { return "\"Board <date> <time>.kicad_pcb\""; } }
+    internal override string Creates { get { return "One .kicad_pcb file"; } }
     internal override string Limits { get { return "Nets are not kept"; } }
     internal override string FileName { get { return "Board"; } }
     internal override string Extension { get { return ".kicad_pcb"; } }
@@ -768,7 +768,7 @@ class AddressToUrlFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text that is one http or https address"; } }
-    internal override string Creates { get { return "\"Link <date> <time>.url\""; } }
+    internal override string Creates { get { return "One .url file"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Link"; } }
     internal override string Extension { get { return ".url"; } }

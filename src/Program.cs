@@ -2,6 +2,8 @@
 // is a conversion for it (see Conversion.cs), then selects the file in Explorer with its name
 // ready to be edited.
 //
+// After /into, the folder is not the one in view but one that was right-clicked, so it is opened with the new file.
+//
 // Other arguments: none (offers to install this copy, or shows the settings), /settings, /hotkey (stays in the
 // background and does this on Ctrl+V in Explorer; see PasteHotkey.cs), /install and /install-hotkey (for install.ps1),
 // /uninstall, /update (the daily check) and /after-update (the first start of a new version).
@@ -24,7 +26,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
 // Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
 // that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.11.0")]
+[assembly: AssemblyVersion("1.12.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program
@@ -52,7 +54,7 @@ static class Program
                 if (args.Length == 3 && args[1] == "installed")
                 {
                     Updater.WaitForExit(args[2]); // Its settings window may still be open.
-                    return SettingsWindow.Run("Installed. Right-click an empty area in a folder and choose Paste as file. In Windows 11, it is under Show more options.");
+                    return SettingsWindow.Run("Installed. Right-click a folder, or an empty area in one, and choose Paste as file. In Windows 11, it is under Show more options.");
                 }
                 return SettingsWindow.Run();
             case "/install":
@@ -73,7 +75,8 @@ static class Program
             case "/after-update":
                 return Updater.Finish(args);
         }
-        if (args.Length != 1 || (command.StartsWith("/") && command != "/hotkey"))
+        bool into = command == "/into" && args.Length == 2;
+        if (!into && (args.Length != 1 || (command.StartsWith("/") && command != "/hotkey")))
         {
             return Fail("Usage: CopyPasteFile.exe [<folder> | /settings | /hotkey | /uninstall]");
         }
@@ -90,13 +93,13 @@ static class Program
         {
             return PasteHotkey.Run();
         }
-        int result = PasteInto(args[0], null);
+        int result = PasteInto(args[into ? 1 : 0], null, into);
         FormatChoice.WaitUntilClosed();
         return result;
     }
 
-    // view is the Explorer view showing the folder, or null to search for it.
-    internal static int PasteInto(string folder, dynamic view)
+    // view is the Explorer view showing the folder, or null to search for it. If open is true, the folder is opened.
+    internal static int PasteInto(string folder, dynamic view, bool open = false)
     {
         PastedFile file = null;
         ClipboardSnapshot clipboard;
@@ -136,16 +139,23 @@ static class Program
                 return Fail(problem == null ? "There is nothing on the clipboard that can be saved as a file."
                     : "The file could not be saved.\n\n" + problem);
             }
-            string name = used.FileName + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss",
-                System.Globalization.CultureInfo.InvariantCulture);
-            file = PastedFile.Create(Path.GetFullPath(folder), name, used.Extension, data, formats.Count > 1);
+            folder = Path.GetFullPath(folder);
+            string name = FileNames.ForPaste(ActiveRules.NameTemplate, folder, used, formats, clipboard);
+            file = PastedFile.Create(folder, name, used.Extension, data, formats.Count > 1);
         }
         catch (Exception e)
         {
             return Fail("The file could not be saved.\n\n" + e.Message);
         }
 
-        SelectInExplorer(file.FilePath, view, true);
+        if (open)
+        {
+            OpenAndRename(file.FilePath);
+        }
+        else
+        {
+            SelectInExplorer(file.FilePath, view, true);
+        }
         FormatChoice.Offer(file, used, formats, view, clipboard);
         return 0;
     }
@@ -202,7 +212,55 @@ static class Program
         {
             // Explorer did not cooperate; use the fallback.
         }
-        OpenFolderAndSelect(file, rename);
+        OpenFolderAndSelect(file, rename, IsDesktop(Path.GetDirectoryName(file)));
+    }
+
+    // Shows the folder in a window, a new one if necessary, and starts to rename the file there.
+    static void OpenAndRename(string file)
+    {
+        try
+        {
+            string folder = Path.GetDirectoryName(file);
+            bool wasOpen = IsOpen(folder);
+            // Not on the desktop itself, which the window that was clicked in covers.
+            OpenFolderAndSelect(file, true, false);
+            // In a window that was open already, Explorer only selects the file.
+            for (int attempt = 0; wasOpen && attempt < 20 && PasteHotkey.RenameBox() == IntPtr.Zero; attempt++)
+            {
+                Thread.Sleep(100);
+                dynamic view = PasteHotkey.FocusedView();
+                if (view != null && SamePath((string)view.Folder.Self.Path, folder))
+                {
+                    SelectInOpenView(file, view, true);
+                    return;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Explorer did not cooperate; the file is saved.
+        }
+    }
+
+    static bool IsOpen(string folder)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        dynamic windows = shell.Windows();
+        for (int i = 0; i < windows.Count; i++)
+        {
+            try
+            {
+                if (SamePath((string)windows.Item(i).Document.Folder.Self.Path, folder))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // Not a folder window, or it was closed in the meantime.
+            }
+        }
+        return false;
     }
 
     static bool SelectInOpenView(string file, dynamic view, bool rename)
@@ -300,7 +358,7 @@ static class Program
     }
 
     // Starts the rename only if it has to open a new window; otherwise it just selects the file.
-    static void OpenFolderAndSelect(string file, bool rename)
+    static void OpenFolderAndSelect(string file, bool rename, bool onDesktop)
     {
         const uint OpenDesktop = 2;
         uint edit = rename ? 1u : 0;
@@ -313,8 +371,7 @@ static class Program
         }
         try
         {
-            SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero,
-                IsDesktop(Path.GetDirectoryName(file)) ? edit | OpenDesktop : edit);
+            SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, onDesktop ? edit | OpenDesktop : edit);
         }
         finally
         {

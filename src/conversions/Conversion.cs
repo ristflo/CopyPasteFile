@@ -99,7 +99,7 @@ abstract class FileToClipboard : Conversion
 // Saves clipboard data as a new file in an Explorer folder; see Program.cs.
 abstract class ClipboardToFile : Conversion
 {
-    // The file is called "<FileName> <date> <time><Extension>".
+    // The {type} in the name of the file; see FileNames.cs.
     internal abstract string FileName { get; }
     internal abstract string Extension { get; }
 

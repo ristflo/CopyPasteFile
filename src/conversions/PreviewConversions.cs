@@ -141,7 +141,7 @@ class DrawingToEmfFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "An enhanced metafile"; } }
-    internal override string Creates { get { return "\"Drawing <date> <time>.emf\""; } }
+    internal override string Creates { get { return "One .emf file"; } }
     internal override string Limits { get { return "Up to 256 MB. Some programs put only a bitmap inside"; } }
     internal override string FileName { get { return "Drawing"; } }
     internal override string Extension { get { return ".emf"; } }

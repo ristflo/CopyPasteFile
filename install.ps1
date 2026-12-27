@@ -31,5 +31,5 @@ if ($Uninstall) {
 $argument = if ($CtrlV) { '/install-hotkey' } else { '/install' }
 if ((Invoke-CopyPasteFile (Join-Path $PSScriptRoot 'build\CopyPasteFile.exe') $argument) -ne 0) { throw 'CopyPasteFile was not installed.' }
 
-Write-Host 'Installed. Right-click an empty area in an Explorer folder and choose "Paste as file".'
+Write-Host 'Installed. Right-click a folder in Explorer, or an empty area in one, and choose "Paste as file".'
 Write-Host 'The settings are in the Start menu under "CopyPasteFile".'

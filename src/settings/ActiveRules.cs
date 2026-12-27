@@ -6,13 +6,20 @@ using System.IO;
 static class ActiveRules
 {
     static List<Rule> rules = new List<Rule>();
+    static List<ProgramEntry> programs = new List<ProgramEntry>();
     static DateTime fileTime;
+
+    // For the names of new files
+    internal static string NameTemplate = FileNames.Default;
 
     // Throws a FormatException if there is a mistake in the settings, and then keeps the old rules.
     internal static void Load()
     {
         DateTime observed = File.GetLastWriteTimeUtc(Settings.FilePath);
-        rules = Settings.Load().Rules.FindAll(delegate(Rule rule) { return rule.Active; });
+        Settings settings = Settings.Load();
+        rules = settings.Rules.FindAll(delegate(Rule rule) { return rule.Active; });
+        programs = settings.Programs;
+        NameTemplate = settings.NameTemplate;
         fileTime = observed;
     }
 
@@ -53,6 +60,17 @@ static class ActiveRules
         {
             return false;
         }
+    }
+
+    // The name of a running program for the user: the one in the settings, or else its own. Empty for an unknown program.
+    internal static string NameOf(RunningApp running)
+    {
+        if (running == null)
+        {
+            return "";
+        }
+        ProgramEntry entry = programs.Find(delegate(ProgramEntry p) { return RunningApp.IsIn(new List<ProgramEntry> { p }, running); });
+        return entry != null ? entry.Name : running.Title;
     }
 
     // The rules for pasting the contents of a copied file in a program.

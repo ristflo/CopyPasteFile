@@ -194,7 +194,7 @@ class PictureToPngFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
-    internal override string Creates { get { return "\"Image <date> <time>.png\""; } }
+    internal override string Creates { get { return "One .png file"; } }
     internal override string Limits { get { return "Transparency is kept only if the source provides PNG data"; } }
     internal override string FileName { get { return "Image"; } }
     internal override string Extension { get { return ".png"; } }
@@ -238,7 +238,7 @@ class PictureToJpgFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
-    internal override string Creates { get { return "\"Image <date> <time>.jpg\" (quality 90 %, or the original JPEG data)"; } }
+    internal override string Creates { get { return "One .jpg file (quality 90 %, or the original JPEG data)"; } }
     internal override string Limits { get { return "Up to 64 megapixels. Transparent areas become white"; } }
     internal override string FileName { get { return "Image"; } }
     internal override string Extension { get { return ".jpg"; } }
@@ -303,7 +303,7 @@ class PictureToTifFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
-    internal override string Creates { get { return "\"Picture <date> <time>.tif\""; } }
+    internal override string Creates { get { return "One .tif file"; } }
     internal override string Limits { get { return "Up to 64 megapixels"; } }
     internal override string FileName { get { return "Picture"; } }
     internal override string Extension { get { return ".tif"; } }

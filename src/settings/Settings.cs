@@ -1,4 +1,5 @@
-// The settings: the programs, and for each conversion whether it is used and between which of them.
+// The settings: the names of new files, the programs, and for each conversion whether it is used and between which of
+// them.
 //
 // They are stored in conversions.ini next to the program. The file is written by the settings window,
 // but can also be edited by hand. The conversions.ini in the source folder holds the defaults and is
@@ -182,6 +183,7 @@ class Settings
 
     internal readonly List<ProgramEntry> Programs = new List<ProgramEntry>();
     internal readonly List<Rule> Rules = new List<Rule>(); // One for each conversion
+    internal string NameTemplate = FileNames.Default;      // For new files; see FileNames.cs
 
     internal static string FilePath
     {
@@ -279,6 +281,10 @@ class Settings
     internal List<string> Problems()
     {
         var problems = new List<string>();
+        if (FileNames.Problem(NameTemplate) != "")
+        {
+            problems.Add("File name: " + FileNames.Problem(NameTemplate));
+        }
         foreach (ProgramEntry program in Programs)
         {
             foreach (string problem in program.Problems(Programs))
@@ -304,6 +310,9 @@ class Settings
         var text = new StringBuilder();
         text.AppendLine("# The settings of CopyPasteFile, written by its settings window. It replaces the whole file,");
         text.AppendLine("# including any comments you add. The README explains how to edit it by hand.");
+        text.AppendLine();
+        text.AppendLine("[File names]");
+        text.AppendLine("template = " + NameTemplate.Trim());
         text.AppendLine();
         text.AppendLine("[Programs]");
         foreach (ProgramEntry program in Programs)
@@ -364,7 +373,7 @@ class Settings
         var settings = new Settings();
         var unused = new List<Conversion>(Conversion.CreateAll());
         string[] lines = text.Replace("\r\n", "\n").Split('\n');
-        bool programs = false;
+        bool programs = false, names = false;
         Rule rule = null;
         var seen = new List<string>();
         int sectionLine = 0;
@@ -388,7 +397,8 @@ class Settings
                 {
                     string section = line.Substring(1, line.Length - 2).Trim();
                     programs = section.Equals("Programs", StringComparison.OrdinalIgnoreCase);
-                    rule = programs ? null : new Rule { Conversion = Take(unused, section) };
+                    names = section.Equals("File names", StringComparison.OrdinalIgnoreCase);
+                    rule = programs || names ? null : new Rule { Conversion = Take(unused, section) };
                     seen.Clear();
                     if (rule != null)
                     {
@@ -397,7 +407,7 @@ class Settings
                     continue;
                 }
                 int equals = line.IndexOf('=');
-                if (equals < 0 || (!programs && rule == null))
+                if (equals < 0 || (!programs && !names && rule == null))
                 {
                     throw new FormatException("This line is not understood.");
                 }
@@ -405,6 +415,10 @@ class Settings
                 if (programs)
                 {
                     settings.ReadProgram(key, value);
+                }
+                else if (names)
+                {
+                    settings.ReadTemplate(key, value);
                 }
                 else
                 {
@@ -430,6 +444,19 @@ class Settings
         {
             rule.Active = false;
         }
+    }
+
+    void ReadTemplate(string key, string value)
+    {
+        if (!key.Equals("template", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new FormatException("Expected a \"template\" line.");
+        }
+        if (FileNames.Problem(value) != "")
+        {
+            throw new FormatException(FileNames.Problem(value));
+        }
+        NameTemplate = value;
     }
 
     // Several lines with the same name are the executables of one program.

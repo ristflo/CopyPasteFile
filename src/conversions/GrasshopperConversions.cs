@@ -195,7 +195,7 @@ class ComponentsToGhFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text that Grasshopper has copied"; } }
-    internal override string Creates { get { return "\"Definition <date> <time>.gh\""; } }
+    internal override string Creates { get { return "One .gh file"; } }
     internal override string Limits { get { return "Needs Rhino on this computer. Not for Grasshopper 2"; } }
     internal override string FileName { get { return "Definition"; } }
     internal override string Extension { get { return ".gh"; } }
@@ -225,7 +225,7 @@ class ComponentsToGhxFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text that Grasshopper has copied"; } }
-    internal override string Creates { get { return "\"Definition <date> <time>.ghx\""; } }
+    internal override string Creates { get { return "One .ghx file"; } }
     internal override string Limits { get { return "Not for Grasshopper 2"; } }
     internal override string FileName { get { return "Definition"; } }
     internal override string Extension { get { return ".ghx"; } }

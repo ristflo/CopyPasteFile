@@ -14,7 +14,7 @@ static class RegressionTests
     static int checks;
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         try
         {
@@ -22,8 +22,10 @@ static class RegressionTests
             {
                 throw new InvalidOperationException("Run in an isolated directory with tests/run.ps1.");
             }
-            foreach (Action suite in new Action[] { Configuration, Files, ClipboardChanges, Tables, Conversions, Windows, SetupTests.Setup })
+            foreach (Action suite in new Action[] { Configuration, Files, Names, ClipboardChanges, Tables, Conversions, Windows, SetupTests.Setup })
             {
+                // With arguments, only the suites they name, so that several processes can share the work.
+                if (args.Length > 0 && !args.Contains(suite.Method.Name)) continue;
                 suite();
                 Console.WriteLine("Passed " + suite.Method.Name);
             }
@@ -127,6 +129,95 @@ static class RegressionTests
         Check(Directory.GetFiles(Folder).Length == 4, "failed write cleaned up");
         Check(FileToClipboard.ReadAll(renamed, 1) == null, "input byte limit");
         Check(FileToClipboard.ReadAll(renamed, 2).Length == 2, "exact input limit");
+    }
+
+    static void Names()
+    {
+        var parts = new NameParts { Type = "Image", Program = "Word", Text = "Plan", Folder = "Site", Time = new DateTime(2026, 3, 4, 5, 6, 7) };
+        var none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var png = new List<string> { ".png", ".md" };
+        Func<string, string> fill = delegate(string template)
+        {
+            Check(FileNames.Problem(template) == "", "valid template " + template + ": " + FileNames.Problem(template));
+            return FileNames.Fill(template, parts, none, png);
+        };
+        Check(fill(FileNames.Default) == "Image 2026-03-04 05-06-07", "the default name is the one of earlier versions");
+        Check(fill("{Program}_{TEXT} in {folder}, {type}") == "Word_Plan in Site, Image", "all parts of a name");
+        Check(fill("{date:yyMMdd} {time:HHmm} {date:d} {date:MMMM} {time:HH'h'mm} {n:000}") == "260304 0506 4 March 05h06 001", "formats");
+        Check(fill("{type}.md") == "Image" && fill("v1.2 {type}...") == "v1.2 Image", "no other format at the end");
+
+        // Without a program and a text
+        parts.Program = parts.Text = "";
+        Check(fill("{type} - {program} - {date}") == "Image - 2026-03-04" && fill("{program} - {type}") == "Image" && fill("{type}_{text}_{n}") == "Image_1"
+            && fill("{type} ({program}) {n}") == "Image 1" && fill("{type} [{text}]") == "Image", "separators of missing parts");
+        Check(fill("{text}") == "Image 2026-03-04 05-06-07" && fill("_{type}_") == "_Image_", "a name in any case, and marks at the ends");
+
+        var problems = new Dictionary<string, string>
+        {
+            { "", "Enter" }, { "  ", "Enter" }, { "a/b", "can't contain" }, { "a:{date}", "can't contain" }, { "{date", "in one pair" }, { "{}", "in one pair" },
+            { "{{date}}", "in one pair" }, { "{day}", "not a placeholder" }, { "{time:HH:mm}", "gives a \":\"" }, { "{date:dd/MM}", "gives a \"/\"" }, { "{date:'}", "not understood" },
+            { "{n:0a}", "{n:000}" }, { "{type:x}", "can't have a format" }, { new string('a', 101), "at most" }, { "a\nb", "can't contain" }
+        };
+        foreach (KeyValuePair<string, string> problem in problems)
+        {
+            Check(FileNames.Problem(problem.Key).Contains(problem.Value), "problem of " + problem.Key + ": " + FileNames.Problem(problem.Key));
+        }
+
+        // The number
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "image 1", "Image 2", "Image 4" };
+        Check(FileNames.Fill("{type} {n}", parts, taken, png) == "Image 3" && FileNames.Fill("{type} {n:00}", parts, taken, png) == "Image 01", "the lowest free number");
+        taken.Add(new string('a', 90));
+        Check(FileNames.Fill(new string('a', 90) + " {n}", parts, taken, png, 90) == new string('a', 90), "a number that does not fit ends the search");
+
+        // The beginning of a text
+        var starts = new Dictionary<string, string>
+        {
+            { "\r\n  \n# Meeting: 14:30?\r\nmore", "Meeting 14 30" }, { "---\n- first\n- second", "first" }, { "a\tb\tc", "a b c" }, { "https://www.example.com/a?b=1", "example.com a b=1" },
+            { "<svg/>", "" }, { "{\"a\": 1}", "" }, { "data:image/png;base64,AAAA", "" }, { "(kicad_pcb", "" }, { "(a) first", "(a) first" }, { "...", "" }, { "", "" },
+            { "abc\u202etxt.exe", "abctxt.exe" }, { "\u00dcbersicht f\u00fcr \u4e2d\u6587", "\u00dcbersicht f\u00fcr \u4e2d\u6587" },
+            { "one two three four five six seven eight nine ten eleven", "one two three four five six seven eight nine ten" }, { new string('x', 80), new string('x', 50) },
+            { new string('x', 49) + "\ud83d\ude00y", new string('x', 49) }
+        };
+        foreach (KeyValuePair<string, string> start in starts)
+        {
+            Check(FileNames.StartOf(start.Key) == start.Value, "beginning of " + start.Key + ": " + FileNames.StartOf(start.Key));
+        }
+        parts.Text = "notes.md";
+        Check(fill("{type} {text}") == "Image notes", "an extension in the text is not a chosen format");
+        parts.Text = "con";
+        Check(fill("{text}") == "Image con" && fill("{text}.a") == "Image con.a" && fill("{text}tract") == "contract", "names of devices");
+        parts.Text = "one two three four five six seven eight nine ten";
+        Check(FileNames.Fill("{text} {date}", parts, none, png, 30) == "one two three four 2026-03-04", "a long path shortens the text first");
+
+        // Saving with it, without the clipboard's owner and text
+        string folder = Path.Combine(Folder, "names");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "names Text 1.jpg"), "");
+        Directory.CreateDirectory(Path.Combine(folder, "names Text 2"));
+        var text = new TextToTxtFile();
+        Check(FileNames.ForPaste("{folder} {type} {n}", folder, text, new List<ClipboardToFile> { text }, null) == "names Text 3", "numbers across file types and folders");
+        Check(FileNames.ForPaste("{folder}", @"C:\", text, new List<ClipboardToFile> { text }, null) == "C", "name of a drive");
+
+        // In the settings
+        Settings settings = Settings.Defaults();
+        Check(settings.NameTemplate == FileNames.Default && Settings.Parse("[Programs]\nExplorer = explorer.exe").NameTemplate == FileNames.Default, "default name in older settings");
+        settings.NameTemplate = " {date:yyMMdd} [{type}] = # {n} ";
+        Check(settings.Problems().Count == 0 && Settings.Parse(settings.ToText()).NameTemplate == "{date:yyMMdd} [{type}] = # {n}", "name in the settings file");
+        settings.NameTemplate = "{x}";
+        Check(settings.Problems().Single().StartsWith("File name: {x}"), "problem of the name");
+        try
+        {
+            Settings.Parse("[File names]\ntemplate = {x}");
+            throw new Exception("Wrong template accepted");
+        }
+        catch (FormatException e) { Check(e.Message.StartsWith("Line 2:"), "line of a wrong name"); }
+        Throws<FormatException>(() => Settings.Parse("[File names]\nname = a"), "unknown key for names");
+        using (var form = new System.Windows.Forms.Form())
+        {
+            ActiveRules.Load();
+            // The handle creates the window without showing it.
+            Check(ActiveRules.NameOf(RunningApp.OfWindow(form.Handle)) == "CopyPasteFile" && ActiveRules.NameOf(null) == "", "a program that is not in the settings");
+        }
     }
 
     static void ClipboardChanges()
@@ -1006,6 +1097,7 @@ static class RegressionTests
                 .Select(delegate(ConversionRow r) { return r.Heading; }).ToArray();
             Check(headings.Length > 1 && headings.Distinct().Count() == headings.Length, "one heading for each kind in " + palette);
             Click(settings, "restoreDefaults");
+            NamesInSettings(settings, palette);
             DetailsFit(settings, palette);
             picker.Window.Close();
             // A real click, which also does what WPF adds to a Cancel button.
@@ -1021,6 +1113,46 @@ static class RegressionTests
             Check(questions == 2 && isClosed, "discard the changes in " + palette);
         }
         app.Shutdown();
+    }
+
+    static void NamesInSettings(SettingsWindow settings, string palette)
+    {
+        Func<string, System.Windows.FrameworkElement> find = delegate(string element) { return (System.Windows.FrameworkElement)settings.Window.FindName(element); };
+        Func<string> example = delegate { return ((System.Windows.Controls.TextBlock)find("nameExample")).Text; };
+        var template = (System.Windows.Controls.TextBox)find("nameTemplate");
+        var save = (System.Windows.Controls.Button)find("save");
+        var list = (System.Windows.Controls.ListBox)find("conversionList");
+        Action<string> insert = delegate(string text)
+        {
+            ((System.Windows.Controls.ItemsControl)find("placeholderList")).Items.Cast<PlaceholderChoice>().Single(delegate(PlaceholderChoice c) { return c.Text == text; }).Insert.Execute(null);
+        };
+        ShowPage(settings, delegate(PageRow page) { return page.Kind == PageKind.CopyFromFile; });
+        Check(find("fileNames").Visibility == System.Windows.Visibility.Collapsed, "no file name on Copy from file in " + palette);
+        ShowPage(settings, delegate(PageRow page) { return page.Kind == PageKind.PasteToFile; });
+        list.SelectedItem = list.Items.Cast<ConversionRow>().First(delegate(ConversionRow r) { return r.Name == "Text to .txt file"; });
+        Check(find("fileNames").Visibility == System.Windows.Visibility.Visible && template.Text == FileNames.Default
+            && System.Text.RegularExpressions.Regex.IsMatch(example(), @"^Example: Text \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.txt$"), "file name in " + palette);
+        bool before = save.IsEnabled;
+        template.Text = "{type}";
+        template.CaretIndex = 6;
+        insert("{text}");
+        insert("{n}");
+        Check(template.Text == "{type} {text} {n}" && settings.Draft.NameTemplate == template.Text && example() == "Example: Text Notes on the plan 1.txt", "insert placeholders in " + palette);
+        template.Select(7, 6);
+        insert("{folder}");
+        template.CaretIndex = 0;
+        insert("{program}");
+        Check(template.Text == "{program} {type} {folder} {n}", "replace the selection in " + palette + ": " + template.Text);
+        list.SelectedItem = list.Items.Cast<ConversionRow>().First(delegate(ConversionRow r) { return r.Name == "Rhino objects to .3dm file"; });
+        Check(example().EndsWith(" Rhino Documents 1.3dm"), "example for the selected conversion in " + palette + ": " + example());
+        template.Text = "{typ}";
+        Check(!save.IsEnabled && example().StartsWith("{typ}") && settings.Draft.Problems().Count == 1, "wrong file name in " + palette);
+        insert("Default");
+        Check(template.Text == FileNames.Default && example().StartsWith("Example: ") && save.IsEnabled == before, "default file name in " + palette);
+        foreach (string text in ((System.Windows.Controls.ItemsControl)find("placeholderList")).Items.Cast<PlaceholderChoice>().Select(delegate(PlaceholderChoice c) { return c.Text; }))
+        {
+            Check(text == "Default" || FileNames.Problem(text) == "", "placeholder " + text + " in " + palette);
+        }
     }
 
     static void ShowPage(SettingsWindow settings, Predicate<PageRow> which)

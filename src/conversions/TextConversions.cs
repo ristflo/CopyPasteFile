@@ -96,7 +96,7 @@ class TextToTxtFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Text"; } }
-    internal override string Creates { get { return "\"Text <date> <time>.txt\" (UTF-8)"; } }
+    internal override string Creates { get { return "One .txt file (UTF-8)"; } }
     internal override string Limits { get { return ""; } }
     internal override string FileName { get { return "Text"; } }
     internal override string Extension { get { return ".txt"; } }

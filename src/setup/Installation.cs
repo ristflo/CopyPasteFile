@@ -55,7 +55,9 @@ class RemovalPlan
 
 class Installation
 {
+    // The menus of the empty area in a folder and of a folder itself
     internal const string MenuKey = @"Software\Classes\Directory\Background\shell\CopyPasteFile",
+        FolderMenuKey = @"Software\Classes\Directory\shell\CopyPasteFile",
         AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CopyPasteFile";
 
     internal readonly string Folder;
@@ -155,18 +157,12 @@ class Installation
         }
     }
 
-    // The menu entry, the entry in the Start menu and the one under Installed apps
+    // The menu entries, the entry in the Start menu and the one under Installed apps
     internal void Register()
     {
         string exe = InstalledExe;
-        using (RegistryKey menu = root.CreateSubKey(MenuKey))
-        using (RegistryKey command = menu.CreateSubKey("command"))
-        {
-            menu.SetValue("", "Paste as file");
-            menu.SetValue("Icon", exe);
-            // "%V\." instead of "%V": for a drive root, "C:\" would end in \" and be parsed as an escaped quote.
-            command.SetValue("", "\"" + exe + "\" \"%V\\.\"");
-        }
+        RegisterMenu(MenuKey, "");
+        RegisterMenu(FolderMenuKey, "/into ");
         using (RegistryKey app = root.CreateSubKey(AppKey))
         {
             app.SetValue("DisplayName", Program.Name);
@@ -189,16 +185,32 @@ class Installation
         File.Delete(Path.Combine(startMenu, "CopyPasteFile settings.lnk")); // Its name in 1.8
     }
 
+    void RegisterMenu(string key, string option)
+    {
+        using (RegistryKey menu = root.CreateSubKey(key))
+        using (RegistryKey command = menu.CreateSubKey("command"))
+        {
+            menu.SetValue("", "Paste as file");
+            menu.SetValue("Icon", InstalledExe);
+            menu.SetValue("MultiSelectModel", "Single"); // Not for several folders at once
+            // "%V\." instead of "%V": for a drive root, "C:\" would end in \" and be parsed as an escaped quote.
+            command.SetValue("", "\"" + InstalledExe + "\" " + option + "\"%V\\.\"");
+        }
+    }
+
     // Removes what refers to this copy, and leaves what belongs to another one.
     internal void Unregister(string exe)
     {
         BackgroundProgram.SetStartup(root, exe, false);
-        using (RegistryKey command = root.OpenSubKey(MenuKey + @"\command"))
+        foreach (string key in new[] { MenuKey, FolderMenuKey })
         {
-            if (command != null && (command.GetValue("") as string ?? "").StartsWith("\"" + exe + "\"", StringComparison.OrdinalIgnoreCase))
+            using (RegistryKey command = root.OpenSubKey(key + @"\command"))
             {
-                command.Close();
-                root.DeleteSubKeyTree(MenuKey, false);
+                if (command != null && (command.GetValue("") as string ?? "").StartsWith("\"" + exe + "\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    command.Close();
+                    root.DeleteSubKeyTree(key, false);
+                }
             }
         }
         if (IsInstalled(exe))

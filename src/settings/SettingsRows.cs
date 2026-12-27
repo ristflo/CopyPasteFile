@@ -93,6 +93,27 @@ class PageRow : SettingsRow
     }
 }
 
+// ---- The file name -------------------------------------------------------------------------------------
+
+// A placeholder that can be inserted, or the default name.
+class PlaceholderChoice : SettingsRow
+{
+    internal PlaceholderChoice(string text, string meaning, Action insert)
+    {
+        Text = text;
+        Meaning = meaning;
+        Insert = new RowCommand(delegate { insert(); });
+    }
+
+    public string Text { get; private set; }
+
+    public string Meaning { get; private set; }
+
+    public string Spoken { get { return Text + ", " + Meaning; } }
+
+    public ICommand Insert { get; private set; }
+}
+
 // ---- The list of all conversions -----------------------------------------------------------------------
 
 // What the rows of the list of conversions ask of the window.

@@ -64,7 +64,7 @@ class RhinoToModelFile : ClipboardToFile
     }
 
     internal override string Reads { get { return "Objects copied in Rhino 8 or 9"; } }
-    internal override string Creates { get { return "\"Rhino <date> <time>.3dm\""; } }
+    internal override string Creates { get { return "One .3dm file"; } }
     internal override string Limits { get { return "Other Rhino versions are not supported"; } }
     internal override string FileName { get { return "Rhino"; } }
     internal override string Extension { get { return ".3dm"; } }
