@@ -159,7 +159,7 @@ class PasteHotkey : NativeWindow
     {
         status.Problem = problem == "" ? "" : DateTime.Now.ToString("t") + "  " + problem;
         status.Publish();
-        icon.Text = Program.NameAndVersion + (problem == "" ? "" : "\nA file was not converted, see Settings"); // Up to 63 characters
+        icon.Text = Program.NameAndVersion + (problem == "" ? "" : "\nFile not converted, see Settings > App"); // Up to 63 characters
     }
 
     // In a separate process, so that this one stays small.

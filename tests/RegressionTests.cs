@@ -695,12 +695,19 @@ static class RegressionTests
             });
             Check(settings.Window.Icon != null && picker.Chosen().Count == 1, "WPF windows " + palette);
 
-            // The General page
+            // The pages App and About
             Func<string, System.Windows.FrameworkElement> find = delegate(string element) { return (System.Windows.FrameworkElement)settings.Window.FindName(element); };
             Func<string, string> textOf = delegate(string element) { return ((System.Windows.Controls.TextBlock)find(element)).Text; };
             var pages = (System.Windows.Controls.ListBox)find("pageList");
-            Check(((PageRow)pages.SelectedItem).Kind == PageKind.General && find("generalPage").Visibility == System.Windows.Visibility.Visible,
-                "General is shown first in " + palette);
+            var appPages = (System.Windows.Controls.ListBox)find("appPages");
+            Func<string, bool> isShown = delegate(string page) { return find(page).Visibility == System.Windows.Visibility.Visible; };
+            Check(((PageRow)pages.SelectedItem).Kind == PageKind.PasteToFile && isShown("conversionsPage") && !isShown("appPage") && !isShown("aboutPage"),
+                "Paste to file is shown first in " + palette);
+            Check(string.Join(", ", appPages.Items.Cast<PageRow>()) == "App, About", "App and About are the last pages in " + palette);
+            appPages.SelectedIndex = 1;
+            Check(pages.SelectedItem == null && isShown("aboutPage") && !isShown("conversionsPage") && textOf("version") == "Version " + Program.VersionText, "About in " + palette);
+            appPages.SelectedIndex = 0;
+            Check(isShown("appPage") && !isShown("aboutPage"), "App in " + palette);
             Func<bool> isOn = delegate { return ((System.Windows.Controls.CheckBox)find("backgroundOn")).IsChecked == true; };
             using (var status = new BackgroundStatus(@"Local\CopyPasteFile.Test." + System.Diagnostics.Process.GetCurrentProcess().Id) { Problem = "x.png is damaged." })
             {
@@ -756,6 +763,9 @@ static class RegressionTests
             settings.AddPrograms(new List<string> { @"C:\C\Sketcher.exe" });
             Check(settings.Draft.Programs.Exists(delegate(ProgramEntry p) { return p.Name == "Sketcher 2"; }), "a second program with the same name in " + palette);
             Click(settings, "restoreDefaults");
+            Check(((PageRow)appPages.SelectedItem).Kind == PageKind.App && pages.SelectedItem == null, "the page stays when the defaults are restored in " + palette);
+            settings.ShowInstalled(new HashSet<string>());
+            Check(isShown("appPage") && pages.SelectedItem == null, "App stays when the sidebar is filled again in " + palette);
             picker.Add(new List<FoundExecutable> { new FoundExecutable { Path = @"c:\example.exe", Recommended = true, Reason = "" },
                 new FoundExecutable { Path = @"C:\Second.exe", Recommended = true, Reason = "" } });
             Check(picker.Chosen().Count == 2, "browse for programs in " + palette);
@@ -864,6 +874,12 @@ static class RegressionTests
     {
         var pages = (System.Windows.Controls.ListBox)settings.Window.FindName("pageList");
         pages.SelectedItem = pages.Items.Cast<PageRow>().First(delegate(PageRow page) { return which(page); });
+        SettingsWindowPagesAgree(settings);
+    }
+
+    static void SettingsWindowPagesAgree(SettingsWindow settings)
+    {
+        Check(((System.Windows.Controls.ListBox)settings.Window.FindName("appPages")).SelectedItem == null, "only one page is selected");
     }
 
     // At the smallest window size, without its frame, the details of every conversion should fit below the list,

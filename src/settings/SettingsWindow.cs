@@ -3,8 +3,8 @@
 // It edits a draft. Nothing changes until it is saved; the background program then notices the new file.
 // The sidebar chooses a page: Paste to file and Copy from file show the conversions of one direction with
 // their programs, the first also sets their order, the page of a program shows the conversions in which that
-// program takes part. Both kinds of page edit the same draft. Only the background program, on the page General,
-// is switched at once; see BackgroundProgram.cs.
+// program takes part. Both kinds of page edit the same draft. The last two pages stay below that list: App, where the
+// background program (see BackgroundProgram.cs), the updates and the installation change at once, and About.
 
 using System;
 using System.Collections.Generic;
@@ -34,8 +34,8 @@ class SettingsWindow : IConversionEditor
     const string NewProgram = "New program";
 
     internal readonly Window Window;
-    internal readonly GeneralPage General;
-    readonly ListBox pageList, conversionList, executableList;
+    internal readonly AppPage App;
+    readonly ListBox pageList, appPages, conversionList, executableList;
     readonly Button save, cancel, deleteProgram, duplicateProgram, findSimilar;
     readonly CheckBox anyFolder;
     readonly TextBox programName, executableVersion;
@@ -137,6 +137,8 @@ class SettingsWindow : IConversionEditor
         Appearance.Follow(Window);
 
         pageList = Find<ListBox>("pageList");
+        appPages = Find<ListBox>("appPages");
+        appPages.ItemsSource = new List<PageRow> { new PageRow(PageKind.App, null, "App"), new PageRow(PageKind.About, null, "About") };
         conversionList = Find<ListBox>("conversionList");
         save = Find<Button>("save");
         cancel = Find<Button>("cancel");
@@ -157,7 +159,7 @@ class SettingsWindow : IConversionEditor
         AddHelp();
         AddBehavior();
         LoadSettings();
-        General = new GeneralPage(Window, delegate { return HasChanges; }, ShowMessage);
+        App = new AppPage(Window, delegate { return HasChanges; }, ShowMessage);
     }
 
     // For the tests
@@ -181,12 +183,13 @@ class SettingsWindow : IConversionEditor
                 + e.Message.Replace("\n", " \u00B7 ");
             Find<Border>("infoBar").Visibility = Visibility.Visible;
         }
-        ShowPages(PageKind.General, null);
+        ShowPages(PageKind.PasteToFile, null);
     }
 
     void AddBehavior()
     {
-        pageList.SelectionChanged += delegate { ShowPage(); };
+        pageList.SelectionChanged += delegate { PageChosen(pageList, appPages); };
+        appPages.SelectionChanged += delegate { PageChosen(appPages, pageList); };
 
         conversionList.SelectionChanged += delegate { Find<ScrollViewer>("details").ScrollToTop(); };
         conversionList.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
@@ -229,7 +232,7 @@ class SettingsWindow : IConversionEditor
         {
             missingShown ^= true;
             RefreshSidebar();
-            pageList.ScrollIntoView(missingShown ? pageRows.Last() : pageList.SelectedItem);
+            pageList.ScrollIntoView(missingShown ? pageRows.Last() : pageList.SelectedItem ?? pageRows[0]);
         };
         duplicateProgram.Click += delegate
         {
@@ -293,7 +296,7 @@ class SettingsWindow : IConversionEditor
         Find<Button>("restoreDefaults").Click += delegate
         {
             draft = Settings.Defaults();
-            ShowPages(PageKind.General, null);
+            ShowPages(PageKind.App, null);
             message = "The defaults are filled in. Nothing changes until you save.";
             messageIsProblem = false;
             Refresh();
@@ -441,7 +444,7 @@ class SettingsWindow : IConversionEditor
 
         bool fromFile = SelectedPage != null && SelectedPage.Kind == PageKind.CopyFromFile;
         SetText("backgroundWarning", !fromFile || starting ? "" : paused ? "The background program is paused, so these conversions do nothing now. Resume it from its icon in the notification area."
-            : running ? "" : "These conversions need the background program, which is not running. Turn it on under General.");
+            : running ? "" : "These conversions need the background program, which is not running. Turn it on under App.");
     }
 
     // Only if it is different, so that screen readers do not repeat it.
@@ -493,7 +496,20 @@ class SettingsWindow : IConversionEditor
 
     PageRow SelectedPage
     {
-        get { return pageList.SelectedItem as PageRow; }
+        get { return (pageList.SelectedItem ?? appPages.SelectedItem) as PageRow; }
+    }
+
+    // The two lists are one to the user, so only one page is selected in both.
+    void PageChosen(ListBox list, ListBox other)
+    {
+        if (filling || list.SelectedItem == null)
+        {
+            return;
+        }
+        filling = true;
+        other.SelectedItem = null;
+        filling = false;
+        ShowPage();
     }
 
     // A program of the settings, not Every program or Unknown program
@@ -524,7 +540,7 @@ class SettingsWindow : IConversionEditor
     {
         PageRow page = SelectedPage;
         bool focused = pageList.IsKeyboardFocusWithin;
-        FillSidebar(page == null ? PageKind.General : page.Kind, page == null ? null : page.Program);
+        FillSidebar(page == null ? PageKind.PasteToFile : page.Kind, page == null ? null : page.Program);
         if (focused)
         {
             pageList.UpdateLayout();
@@ -537,7 +553,6 @@ class SettingsWindow : IConversionEditor
     {
         var rows = new List<PageRow>
         {
-            new PageRow(PageKind.General, null, "General"),
             new PageRow(PageKind.PasteToFile, null, PageRow.TitleOf(true)), new PageRow(PageKind.CopyFromFile, null, PageRow.TitleOf(false)),
             new PageRow(PageKind.Heading, null, "Programs")
         };
@@ -558,8 +573,10 @@ class SettingsWindow : IConversionEditor
 
         filling = true;
         pageList.ItemsSource = rows;
-        pageList.SelectedItem = rows.Find(delegate(PageRow row) { return program != null && row.Program == program; })
-            ?? rows.Find(delegate(PageRow row) { return row.Kind == kind; }) ?? rows[0];
+        appPages.SelectedItem = appPages.Items.Cast<PageRow>().FirstOrDefault(delegate(PageRow row) { return program == null && row.Kind == kind; });
+        pageList.SelectedItem = appPages.SelectedItem != null ? null
+            : rows.Find(delegate(PageRow row) { return program != null && row.Program == program; })
+                ?? rows.Find(delegate(PageRow row) { return row.Kind == kind; }) ?? rows[0];
         filling = false;
     }
 
@@ -616,7 +633,8 @@ class SettingsWindow : IConversionEditor
         bool conversions = page.Kind == PageKind.PasteToFile || page.Kind == PageKind.CopyFromFile;
         Find<Grid>("conversionsPage").Visibility = conversions ? Visibility.Visible : Visibility.Collapsed;
         Find<ScrollViewer>("programPage").Visibility = page.Kind == PageKind.Program ? Visibility.Visible : Visibility.Collapsed;
-        Find<ScrollViewer>("generalPage").Visibility = page.Kind == PageKind.General ? Visibility.Visible : Visibility.Collapsed;
+        Find<ScrollViewer>("appPage").Visibility = page.Kind == PageKind.App ? Visibility.Visible : Visibility.Collapsed;
+        Find<ScrollViewer>("aboutPage").Visibility = page.Kind == PageKind.About ? Visibility.Visible : Visibility.Collapsed;
         if (Window.IsLoaded)
         {
             RefreshBackground();
@@ -1150,7 +1168,7 @@ class SettingsWindow : IConversionEditor
             rule.From.Remove(program);
             rule.To.Remove(program);
         }
-        ShowPages(PageKind.General, shown.Count == 0 ? null : shown[Math.Min(index, shown.Count - 1)]);
+        ShowPages(PageKind.PasteToFile, shown.Count == 0 ? null : shown[Math.Min(index, shown.Count - 1)]);
         Edited();
     }
 
@@ -1428,6 +1446,7 @@ class SettingsWindow : IConversionEditor
         SetHelp("uninstall", "Removes CopyPasteFile. It asks first, and whether to delete your settings, too.");
         SetHelp("showMissing", "Shows or hides the programs of the settings that Windows doesn't find on this computer. They stay in the settings.");
         SetHelp("pageList", "Paste to file and Copy from file show the conversions of each direction, the page of a program what happens with it.");
+        SetHelp("appPages", "App has the background program, the updates, the installation and the settings file. About has the version and the license.");
         SetHelp("addProgram", "Choose a program that is running, or its file. Its page then shows what is possible with it.");
         SetHelp("duplicateProgram", "Adds a copy, for example for another version of the same program.");
         SetHelp("deleteProgram", "Deletes the program and removes it from the conversions.");

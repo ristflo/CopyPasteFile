@@ -1,5 +1,5 @@
 // The daily check for a new version and its installation. The background program only starts a short-lived process
-// for it (/update), so that it stays small itself; the General page of the settings uses the same steps.
+// for it (/update), so that it stays small itself; the page App of the settings uses the same steps.
 
 using System;
 using System.Diagnostics;

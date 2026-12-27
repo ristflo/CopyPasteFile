@@ -30,15 +30,15 @@ Download `CopyPasteFile-<version>-win-portable.zip` from the [releases](https://
 On the first start CopyPasteFile asks how to run:
 
 - **Install (recommended)** copies the program and its documents to `%LOCALAPPDATA%\Programs\CopyPasteFile`, adds **Paste as file** to the menu of folders, a Start-menu entry and an entry in Windows Settings > Apps > Installed apps, and needs no administrator rights. It then offers to delete the copy you started, and opens the settings. If the box about Ctrl+V is ticked, the background program starts now and at every sign-in. Installing over an older version keeps its settings.
-- **Run from this folder** is remembered. The menu entry is not added then, but the background program can be turned on. **Install for this user** on the page General of the settings installs it later.
+- **Run from this folder** is remembered. The menu entry is not added then, but the background program can be turned on. **Install for this user** on the page App of the settings installs it later.
 
 With the default Windows 11 menu, **Paste as file** is under **Show more options** (or Shift+F10).
 
 ### Update
 
-While the background program runs, CopyPasteFile checks GitHub for a new version two minutes after it starts and then once a day; so does the settings window when it opens and a check is due (**Check for updates once a day** on the page General, on by default). **Check for updates** on the same page checks at once.
+While the background program runs, CopyPasteFile checks GitHub for a new version two minutes after it starts and then once a day; so does the settings window when it opens and a check is due (**Check for updates once a day** on the page App, on by default). **Check for updates** on the same page checks at once.
 
-When there is a new version, a small window in the corner of the screen offers **Download and install**, **Skip this version** and **Remind me later**. It waits until no program fills the screen and doesn't take the keyboard focus. **Remind me later**, or closing the window, asks again at the next daily check. A skipped version is not offered again, but a newer one is. The page General shows the new version with **Install now**, **Release notes** and **Skip this version**.
+When there is a new version, a small window in the corner of the screen offers **Download and install**, **Skip this version** and **Remind me later**. It waits until no program fills the screen and doesn't take the keyboard focus. **Remind me later**, or closing the window, asks again at the next daily check. A skipped version is not offered again, but a newer one is. The page App shows the new version with **Install now**, **Release notes** and **Skip this version**.
 
 With **Install updates automatically** (off by default) a new version is installed without asking, as soon as nothing is being pasted and the settings are closed.
 
@@ -48,7 +48,7 @@ Version 1.8 and older don't check for updates. Install the new version over them
 
 ### Uninstall
 
-Remove an installed copy in Windows Settings > Apps > Installed apps, or with **Uninstall…** on the page General. A copy that runs from its own folder has **Delete this copy…** there instead. Both ask first, and whether to delete your settings, too. Only CopyPasteFile's own files are deleted, each by its name, and a folder only if it is CopyPasteFile's own and nothing else is left in it.
+Remove an installed copy in Windows Settings > Apps > Installed apps, or with **Uninstall…** on the page App. A copy that runs from its own folder has **Delete this copy…** there instead. Both ask first, and whether to delete your settings, too. Only CopyPasteFile's own files are deleted, each by its name, and a folder only if it is CopyPasteFile's own and nothing else is left in it.
 
 ## Build
 
@@ -79,7 +79,7 @@ Finish choosing before copying something else. If the clipboard changes between 
 
 ### Paste with Ctrl+V
 
-The background program also pastes with Ctrl+V in Explorer and on the desktop. Turn it on when you install, or on the page **General** of the settings.
+The background program also pastes with Ctrl+V in Explorer and on the desktop. Turn it on when you install, or on the page **App** of the settings.
 
 The program takes over Ctrl+V only while Explorer or the desktop is active and the clipboard holds something it can save, but no text or files. Copying files and pasting text into a rename box work as usual. For text, and for programs that copy text as well, such as Excel, use the menu entry instead.
 
@@ -110,13 +110,12 @@ In a .csv file, the separator can be a comma, a semicolon or a tab. Decimal comm
 
 ### Pause or exit
 
-Click the icon in the notification area to open the settings. Right-click it to pause CopyPasteFile or to exit. While it is paused, the arrows of the icon are gray, Ctrl+V works as it does without CopyPasteFile, and copied files are not prepared for other programs. Both last until the next sign-in. To start it again sooner after exiting, turn it on under **General** in the settings.
+Click the icon in the notification area to open the settings. Right-click it to pause CopyPasteFile or to exit. While it is paused, the arrows of the icon are gray, Ctrl+V works as it does without CopyPasteFile, and copied files are not prepared for other programs. Both last until the next sign-in. To start it again sooner after exiting, turn it on under **App** in the settings.
 
 ## Settings
 
 Open **CopyPasteFile** from the Start menu, or click the icon in the notification area. The sidebar lists the pages.
 
-- **General** turns the background program on or off, and has the updates, the installation, the settings file and the version. What you change there applies at once, without saving. It also shows the last copied file that could not be converted.
 - **Paste to file** lists the conversions that save the clipboard as a file, **Copy from file** those that paste the contents of a copied file into a program. Turn each one on or off with its check box. Select a conversion to see below the list what it does, its limits and its programs; **Change…** chooses those.
   - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. **menu only** marks the formats that Ctrl+V does not save.
   - **Copy from file** is grouped by the kind of content. Its order makes no difference.
@@ -126,6 +125,8 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
   - **Find similar…** looks for the same file in neighboring folders, the Start menu, the registered programs and the running ones, and for other programs of the same product. You choose which of them to add. After adding programs, it is offered by itself if files with the same name are found.
   - An executable stands for one file or, with **In any folder**, for every file with its name. It can be limited to a main version. Programs that move to a new folder with each update are added for any folder.
 - **Add program** below the sidebar lets you choose a program that is running, or its file with **Browse…**. The buttons beside its name duplicate or delete it.
+- **App** turns the background program on or off, and has the updates, the installation and the settings file. What you change there applies at once, without saving, except for **Restore defaults**. It also shows the last copied file that could not be converted.
+- **About** shows the version, the license and a link to the project page.
 
 The sidebar lists only the programs that Windows finds on this computer. The others stay in the settings; the link above **Add program** shows them.
 
@@ -252,11 +253,11 @@ The conversions to .json, .patch, .kicad_pcb and .url have no clipboard format o
 | Problem | What to do |
 |---|---|
 | **Paste as file** is missing | In Windows 11, look under **Show more options**. The entry exists only if CopyPasteFile is installed. |
-| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page General. If the clipboard also holds text, as from Excel, use the menu entry. |
-| A copied file is not pasted into a program | The page General names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
+| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If the clipboard also holds text, as from Excel, use the menu entry. |
+| A copied file is not pasted into a program | The page App names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
 | Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. If it copies SVG code as text, use the menu entry instead of Ctrl+V. |
 | The settings report a mistake in `conversions.ini` | Correct the line it names, or save in the settings to replace the file. |
-| An update failed | The page General says why. Nothing was changed. Download the new version from the release page, start it and choose **Install**. |
+| An update failed | The page App says why. Nothing was changed. Download the new version from the release page, start it and choose **Install**. |
 | CopyPasteFile doesn't start after an update | Rename `CopyPasteFile.exe.old` back to `CopyPasteFile.exe`, if it is still there, or install the release again. |
 
 ## Development
@@ -280,7 +281,7 @@ To add a conversion:
 2. Register the class in `Conversion.CreateAll` in `Conversion.cs`. Give it a unique, stable name and add the matching section to `conversions.ini`. File outputs need distinct extensions for the popup.
 3. Add regression cases in `tests` and run them. The settings window reads the details from the class.
 
-The version is major.minor and set in `src\Program.cs`; `app.manifest` repeats it. Raise the minor number for new features and the major one for changes that break settings or habits. A release is tagged `v<version>` and carries the portable zip and its `.sha256` file; the program compares the tag with its own version, including a third part such as 2.0.1. Attach the `.sha256` file before the zip.
+The version is major.minor.patch and set in `src\Program.cs`; `app.manifest` repeats it. Raise the patch number for fixes, the minor number for new features and the major one for changes that break settings or habits. A release is tagged `v<version>` and carries the portable zip and its `.sha256` file; the program compares the tag with its own version. Attach the `.sha256` file before the zip.
 
 Command-line arguments: a folder (paste as a file there), `/settings`, `/hotkey` (the background program) and `/uninstall`. The program itself also uses `/install`, `/install-hotkey`, `/update` and `/after-update`. A build of the source code (with `src\Program.cs` in the program's folder or up to five folders above it) never updates or deletes itself. The tests of the setup use temporary folders and a registry key of their own.
 

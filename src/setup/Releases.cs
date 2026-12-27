@@ -36,11 +36,11 @@ static class AppVersions
         return new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
     }
 
-    // Major.minor, and the other parts only if they are not 0.
+    // Major.minor.patch, and a fourth part only if it is not 0.
     internal static string Display(Version version)
     {
         Version v = Normalize(version);
-        return v.ToString(v.Revision > 0 ? 4 : v.Build > 0 ? 3 : 2);
+        return v.ToString(v.Revision > 0 ? 4 : 3);
     }
 }
 

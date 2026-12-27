@@ -51,7 +51,7 @@ class RowCommand : ICommand
 
 // ---- The pages in the sidebar --------------------------------------------------------------------------
 
-enum PageKind { General, PasteToFile, CopyFromFile, Program, Heading }
+enum PageKind { PasteToFile, CopyFromFile, Program, App, About, Heading }
 
 class PageRow : SettingsRow
 {
@@ -73,7 +73,7 @@ class PageRow : SettingsRow
         get
         {
             return Kind == PageKind.PasteToFile ? "\uE77F" : Kind == PageKind.CopyFromFile ? "\uE8C8"
-                : Kind == PageKind.General ? "\uE713" : "";
+                : Kind == PageKind.App ? "\uE713" : Kind == PageKind.About ? "\uE946" : "";
         }
     }
 

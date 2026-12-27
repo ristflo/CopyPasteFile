@@ -1,4 +1,4 @@
-// The parts of the General page for updates and the installation. What they change applies at once.
+// The parts of the page App for updates and the installation. What they change applies at once.
 
 using System;
 using System.Diagnostics;
@@ -7,7 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 
-class GeneralPage
+class AppPage
 {
     readonly Window window;
     readonly Func<bool> hasChanges;
@@ -18,7 +18,7 @@ class GeneralPage
     Release release; // The newer version that is offered, if any
     bool working;
 
-    internal GeneralPage(Window window, Func<bool> hasChanges, Action<string> showMessage)
+    internal AppPage(Window window, Func<bool> hasChanges, Action<string> showMessage)
     {
         this.window = window;
         this.hasChanges = hasChanges;
@@ -116,6 +116,10 @@ class GeneralPage
                 : found == null ? "CopyPasteFile is up to date."
                 : skipped ? "Version " + found.DisplayVersion + " is skipped."
                 : "Version " + found.DisplayVersion + " is available.", skipped ? null : found);
+            if (!asked && found != null && !skipped)
+            {
+                showMessage("Version " + found.DisplayVersion + " is available. Install it on the page App."); // Another page may be open.
+            }
         });
     }
 

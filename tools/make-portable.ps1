@@ -9,12 +9,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
 $source = Get-Content -LiteralPath (Join-Path $root 'src\Program.cs') -Raw
-$parsed = $null
-if ($source -notmatch 'AssemblyVersion\("([0-9.]+)"\)' -or -not [Version]::TryParse($Matches[1], [ref]$parsed)) {
-    throw 'No AssemblyVersion in src\Program.cs.'
-}
-# The zip is named as the program expects it (AppVersions.Display): the third and fourth part only if they are not 0.
-$version = if ($parsed.Revision -gt 0) { $parsed.ToString(4) } elseif ($parsed.Build -gt 0) { $parsed.ToString(3) } else { $parsed.ToString(2) }
+if ($source -notmatch 'AssemblyVersion\("(\d+\.\d+\.\d+)"\)') { throw 'No AssemblyVersion like 1.10.0 in src\Program.cs.' }
+$version = $Matches[1]
 
 # The tests build the program, too.
 if ($SkipTests) { & (Join-Path $root 'build.ps1') } else { & (Join-Path $root 'tests\run.ps1') }

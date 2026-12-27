@@ -22,9 +22,9 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Saves what is on the clipboard as a file, and pastes the contents of files.")]
 [assembly: AssemblyCompany("ristflo")]
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
-// Raise the minor number for new features and the major one for changes that break settings or habits. app.manifest
-// repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.9.0.0")]
+// Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
+// that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
+[assembly: AssemblyVersion("1.10.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program

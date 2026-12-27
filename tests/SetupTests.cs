@@ -55,8 +55,10 @@ static class SetupTests
 
     static void Versions()
     {
-        Check(AppVersions.Display(AppVersions.Parse("v1.10")) == "1.10" && AppVersions.Display(AppVersions.Parse("2.1.0")) == "2.1", "version display");
-        Check(AppVersions.Display(AppVersions.Parse("v2.1.3")) == "2.1.3" && AppVersions.Parse("v1.10") > AppVersions.Parse("1.9"), "version order");
+        Check(AppVersions.Display(AppVersions.Parse("v1.10")) == "1.10.0" && AppVersions.Display(AppVersions.Parse("2.1.0")) == "2.1.0", "version display");
+        Check(AppVersions.Display(AppVersions.Parse("v2.1.3")) == "2.1.3" && AppVersions.Parse("v1.10.0") > AppVersions.Parse("1.9")
+            && AppVersions.Parse("1.10.1") > AppVersions.Parse("1.10.0") && AppVersions.Parse("1.9") == AppVersions.Parse("1.9.0"), "version order");
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Program.VersionText, @"^[0-9]+\.[0-9]+\.[0-9]+$"), "the version has three parts");
         foreach (string text in new[] { "", null, "v", "1.2-beta", "1.2.3.4.5", "latest", "-1.0" }) Check(AppVersions.Parse(text) == null, "no version: " + text);
         Check(!Updater.IsNewer(null) && !Updater.IsNewer(new Release { Version = AppVersions.Normalize(Program.Version) }), "the same version is not newer");
         string manifest = File.ReadAllText(Path.Combine(Folder, @"..\..\..\app.manifest"));
@@ -96,21 +98,21 @@ static class SetupTests
 
     static void ReleaseAnswers()
     {
-        string zip = "CopyPasteFile-3.4-win-portable.zip";
-        Release release = Release.Parse(Json("v3.4", Asset(zip + ".sha256", Files + "a") + "," + Asset(zip, Files + "b", "sha256:12") + "," + Asset("other.zip", Files + "c")));
-        Check(release.DisplayVersion == "3.4" && release.Package.AbsoluteUri == Files + "b" && release.Checksum.AbsoluteUri == Files + "a"
+        string zip = "CopyPasteFile-3.4.0-win-portable.zip";
+        Release release = Release.Parse(Json("v3.4.0", Asset(zip + ".sha256", Files + "a") + "," + Asset(zip, Files + "b", "sha256:12") + "," + Asset("other.zip", Files + "c")));
+        Check(release.DisplayVersion == "3.4.0" && release.Package.AbsoluteUri == Files + "b" && release.Checksum.AbsoluteUri == Files + "a"
             && release.Digest == "sha256:12" && release.Size == 5, "release answer");
-        Check(Release.Parse(Json("v3.4", "")).Package == null, "release without files");
+        Check(Release.Parse(Json("v3.4.0", "")).Package == null, "release without files");
         Check(Release.Parse(Json("nightly", "")) == null, "tag without a version");
-        Check(Release.Parse(Json("v3.4", "").Replace("\"draft\":false", "\"draft\":true")) == null, "draft");
-        Check(Release.Parse(Json("v3.4", "").Replace("\"prerelease\":false", "\"prerelease\":true")) == null, "prerelease");
-        Check(Release.Parse(Json("v3.4", "").Replace("https://github.com", "https://example.com")) == null, "page elsewhere");
+        Check(Release.Parse(Json("v3.4.0", "").Replace("\"draft\":false", "\"draft\":true")) == null, "draft");
+        Check(Release.Parse(Json("v3.4.0", "").Replace("\"prerelease\":false", "\"prerelease\":true")) == null, "prerelease");
+        Check(Release.Parse(Json("v3.4.0", "").Replace("https://github.com", "https://example.com")) == null, "page elsewhere");
         foreach (string text in new[] { "", "[]", "{", "<html>" }) RegressionTests.Throws<UpdateException>(delegate { Release.Parse(text); }, "answer " + text);
 
         string api = "https://api.github.com/repos/ristflo/CopyPasteFile/releases/latest";
         var source = new StubSource();
         Check(source.Latest() == null && source.Asked.Single() == api, "no release yet");
-        source.Add(api, Encoding.UTF8.GetBytes(Json("v3.4", "")));
+        source.Add(api, Encoding.UTF8.GetBytes(Json("v3.4.0", "")));
         Check(Updater.IsNewer(source.Latest()), "newer release");
         source.Answers[api] = delegate { return new Reply { Status = 403 }; };
         RegressionTests.Throws<UpdateException>(delegate { source.Latest(); }, "rate limit");
