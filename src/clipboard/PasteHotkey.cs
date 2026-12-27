@@ -1,0 +1,491 @@
+// The background mode: Ctrl+V in Explorer or on the desktop saves what is on the
+// clipboard as a file, if there is a conversion for it; see Conversion.cs.
+//
+// Ctrl+V is registered as a hotkey only while an Explorer window or the desktop is active and the
+// clipboard holds something that Explorer cannot paste itself. At all other times this program does
+// not see the key. It is woken by window switches and clipboard changes, and once an hour to see whether the
+// daily check for updates is due. It does not poll, except for a short time after pasting something that can be saved in several formats; see FormatChoice.cs.
+// For other programs, it makes the contents of a copied file available; see CopiedFile.cs.
+// Its icon in the notification area opens the settings and offers to pause it or to exit.
+
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Media;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+class PasteHotkey : NativeWindow
+{
+    const int HotkeyId = 1;
+
+    readonly WinEventProc onForeground; // Kept in a field so that it is not garbage collected.
+    readonly NotifyIcon icon;
+    readonly CopiedFile copiedFile;
+    readonly BackgroundStatus status;
+    readonly IntPtr foregroundHook;
+    readonly MenuItem pause;
+    readonly System.Windows.Forms.Timer updates; // For the daily check
+    bool registered;
+    bool busy;
+
+    internal static int Run()
+    {
+        bool first;
+        using (new Mutex(true, BackgroundProgram.MutexName, out first))
+        {
+            if (first)
+            {
+                PasteHotkey hotkey;
+                try
+                {
+                    hotkey = new PasteHotkey();
+                }
+                catch (Exception e)
+                {
+                    return Program.Fail("Background mode could not start.\n\n" + e.Message);
+                }
+                try
+                {
+                    hotkey.RunUntilExit();
+                }
+                finally
+                {
+                    hotkey.ShutDown();
+                }
+            }
+            else
+            {
+                OpenSettings();
+            }
+        }
+        return 0;
+    }
+
+    // Only this background instance can acknowledge an installer request.
+    // A settings window or context-menu paste must never be stopped by it.
+    void RunUntilExit()
+    {
+        using (var exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset,
+            BackgroundProgram.ExitName + Process.GetCurrentProcess().Id))
+        using (var ui = new WindowsFormsSynchronizationContext())
+        {
+            RegisteredWaitHandle listener = ThreadPool.RegisterWaitForSingleObject(exitRequest, delegate
+            {
+                ui.Post(delegate { if (!busy && !FormatChoice.IsOpen) Exit(); }, null);
+            }, null, Timeout.Infinite, false);
+            try
+            {
+                Application.Run();
+            }
+            finally
+            {
+                listener.Unregister(null);
+            }
+        }
+    }
+
+    PasteHotkey()
+    {
+        CreateHandle(new CreateParams { Parent = new IntPtr(-3) /* HWND_MESSAGE */ });
+
+        onForeground = delegate(IntPtr hook, uint e, IntPtr window, int o, int c, uint t, uint time)
+        {
+            Update(Program.GetForegroundWindow());
+        };
+        const uint Foreground = 3; // EVENT_SYSTEM_FOREGROUND
+        foregroundHook = SetWinEventHook(Foreground, Foreground, IntPtr.Zero, onForeground, 0, 0, 0);
+        if (foregroundHook == IntPtr.Zero || !AddClipboardFormatListener(Handle))
+        {
+            if (foregroundHook != IntPtr.Zero) UnhookWinEvent(foregroundHook);
+            DestroyHandle();
+            throw new InvalidOperationException("Windows could not register the clipboard or foreground listener.");
+        }
+
+        status = new BackgroundStatus();
+        copiedFile = new CopiedFile(ShowProblem);
+        pause = new MenuItem("Pause", delegate { TogglePause(); });
+        var settings = new MenuItem("Settings", delegate { OpenSettings(); });
+        var exit = new MenuItem("Exit", delegate { Exit(); });
+        icon = new NotifyIcon
+        {
+            Icon = LoadIcon(false), Text = Program.NameAndVersion,
+            ContextMenu = new ContextMenu(new[] { pause, new MenuItem("-"), settings, exit })
+        };
+        icon.MouseClick += delegate(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                OpenSettings();
+            }
+        };
+        updates = new System.Windows.Forms.Timer { Interval = (int)Updater.FirstCheck.TotalMilliseconds };
+        updates.Tick += delegate
+        {
+            updates.Interval = (int)Updater.RetryInterval.TotalMilliseconds;
+            try
+            {
+                Updater.StartCheckIfDue();
+            }
+            catch (Exception)
+            {
+                // Tried again in an hour.
+            }
+        };
+        updates.Start();
+        SystemEvents.UserPreferenceChanged += PreferencesChanged; // The taskbar may have changed its color.
+        icon.Visible = true;
+
+        Update(Program.GetForegroundWindow());
+    }
+
+    // Lasts until the program ends; at the next sign-in, it is active again.
+    void TogglePause()
+    {
+        pause.Checked = !pause.Checked;
+        status.Paused = pause.Checked;
+        status.Publish();
+        UpdateIcon();
+        Update(Program.GetForegroundWindow());
+    }
+
+    // Told quietly, because it is not known whether the file was meant to be pasted. Empty after a file worked.
+    void ShowProblem(string problem)
+    {
+        status.Problem = problem == "" ? "" : DateTime.Now.ToString("t") + "  " + problem;
+        status.Publish();
+        icon.Text = Program.NameAndVersion + (problem == "" ? "" : "\nA file was not converted, see Settings"); // Up to 63 characters
+    }
+
+    // In a separate process, so that this one stays small.
+    static void OpenSettings()
+    {
+        Updater.Start(Program.ExePath, "/settings");
+    }
+
+    // Follows changes made in the settings window, which always end with a window switch.
+    void ReloadSettings()
+    {
+        try
+        {
+            if (ActiveRules.AreOutdated())
+            {
+                ActiveRules.Load();
+            }
+        }
+        catch (Exception)
+        {
+            // The settings window tells what is wrong. Until then, the old rules apply.
+        }
+    }
+
+    void Exit()
+    {
+        Application.ExitThread();
+    }
+
+    void PreferencesChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        UpdateIcon();
+    }
+
+    void ShutDown()
+    {
+        updates.Dispose();
+        copiedFile.Cancel();
+        status.Dispose();
+        SystemEvents.UserPreferenceChanged -= PreferencesChanged;
+        UnhookWinEvent(foregroundHook);
+        RemoveClipboardFormatListener(Handle);
+        if (registered) UnregisterHotKey(Handle, HotkeyId);
+        Icon image = icon.Icon;
+        icon.Dispose();
+        image.Dispose();
+        DestroyHandle();
+    }
+
+    // Black lines for a light taskbar, white ones for a dark taskbar, and gray arrows while paused;
+    // see icons\make-icons.ps1.
+    static Icon LoadIcon(bool paused)
+    {
+        object light = Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+        string name = "tray" + (light is int && (int)light != 0 ? "" : "-dark") + (paused ? "-paused" : "") + ".ico";
+        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+        {
+            return new Icon(stream, SystemInformation.SmallIconSize);
+        }
+    }
+
+    void UpdateIcon()
+    {
+        Icon old = icon.Icon;
+        icon.Icon = LoadIcon(pause.Checked);
+        old.Dispose();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case 0x031D: // WM_CLIPBOARDUPDATE
+                Update(Program.GetForegroundWindow());
+                break;
+            case 0x0312: // WM_HOTKEY
+                Paste();
+                break;
+        }
+        base.WndProc(ref m);
+    }
+
+    void Update(IntPtr activeWindow)
+    {
+        ReloadSettings();
+        bool wanted = !pause.Checked && IsExplorer(activeWindow) && ClipboardNeedsUs();
+        if (wanted && !registered)
+        {
+            const uint Control = 0x2, NoRepeat = 0x4000;
+            registered = RegisterHotKey(Handle, HotkeyId, Control | NoRepeat, (uint)Keys.V);
+        }
+        else if (!wanted && registered)
+        {
+            UnregisterHotKey(Handle, HotkeyId);
+            registered = false;
+        }
+        copiedFile.Cancel();
+        if (!pause.Checked)
+        {
+            try
+            {
+                copiedFile.Update(activeWindow, Handle);
+            }
+            catch (Exception)
+            {
+                // The clipboard may be busy or contain an invalid file name.
+            }
+        }
+    }
+
+    void Paste()
+    {
+        if (busy || !registered || pause.Checked || !ClipboardNeedsUs())
+        {
+            return; // Ignore reentrant or stale hotkey messages.
+        }
+        busy = true;
+        try
+        {
+            PasteIntoFocusedView();
+        }
+        catch (Exception)
+        {
+            SystemSounds.Beep.Play(); // Explorer did not respond as expected.
+        }
+        finally
+        {
+            busy = false;
+        }
+        // Release the references to Explorer's objects now; the next collection may be days away.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+    }
+
+    static void PasteIntoFocusedView()
+    {
+        IntPtr viewWindow = FocusedViewWindow();
+        if (viewWindow == IntPtr.Zero)
+        {
+            return; // For example in a rename box or the address bar, where neither can be pasted.
+        }
+        dynamic view = FindView(viewWindow);
+        string folder = view == null ? null : (string)view.Folder.Self.Path;
+        if (folder == null || !Directory.Exists(folder))
+        {
+            SystemSounds.Beep.Play(); // Not a real folder, for example "This PC".
+            return;
+        }
+        Program.PasteInto(folder, view);
+    }
+
+    static bool IsExplorer(IntPtr window)
+    {
+        string name = ClassName(window);
+        return name == "CabinetWClass" || name == "Progman" || name == "WorkerW";
+    }
+
+    // True if there is something to save, but no text (which may be meant for a rename box) and no
+    // files (which Explorer pastes itself). Only looks at the available formats, not at the data.
+    static bool ClipboardNeedsUs()
+    {
+        const uint Text = 1, UnicodeText = 13, Files = 15;
+        return !Has(Text) && !Has(UnicodeText) && !Has(Files)
+            && !Has("Shell IDList Array") && !Has("FileGroupDescriptorW") && !Has("FileGroupDescriptor")
+            && ActiveRules.ToFile().Count > 0;
+    }
+
+    static bool Has(uint format)
+    {
+        return ClipboardFormat.IsAvailable(format);
+    }
+
+    static bool Has(string format)
+    {
+        return ClipboardFormat.IsAvailable(format);
+    }
+
+    // The window of the file list that has the keyboard focus, or zero if something else has it.
+    static IntPtr FocusedViewWindow()
+    {
+        IntPtr focus = FocusInExplorer();
+        return ClassName(focus) == "Edit" ? IntPtr.Zero : ViewWindowAround(focus);
+    }
+
+    // The box in which a file name is being edited, or zero.
+    internal static IntPtr RenameBox()
+    {
+        IntPtr focus = FocusInExplorer();
+        return ClassName(focus) == "Edit" && ViewWindowAround(focus) != IntPtr.Zero ? focus : IntPtr.Zero;
+    }
+
+    static IntPtr FocusInExplorer()
+    {
+        IntPtr active = Program.GetForegroundWindow();
+        uint process;
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+        return IsExplorer(active) && GetGUIThreadInfo(GetWindowThreadProcessId(active, out process), ref info)
+            ? info.Focus : IntPtr.Zero;
+    }
+
+    static IntPtr ViewWindowAround(IntPtr window)
+    {
+        while (window != IntPtr.Zero && ClassName(window) != "SHELLDLL_DefView")
+        {
+            window = GetAncestor(window, 1 /* GA_PARENT */);
+        }
+        return window;
+    }
+
+    // Compares window handles instead of folders, because each tab is a separate view and several
+    // tabs or windows can show the same folder.
+    static dynamic FindView(IntPtr viewWindow)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        dynamic windows = shell.Windows();
+        for (int i = 0; i < windows.Count; i++)
+        {
+            dynamic window = windows.Item(i);
+            if (ViewWindowOf(window) == viewWindow)
+            {
+                return window.Document;
+            }
+        }
+        dynamic desktop = Program.FindDesktop(windows);
+        return ViewWindowOf(desktop) == viewWindow ? desktop.Document : null;
+    }
+
+    static IntPtr ViewWindowOf(object explorerWindow)
+    {
+        try
+        {
+            Guid service = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"); // SID_STopLevelBrowser
+            Guid type = typeof(IShellBrowser).GUID;
+            object browser;
+            ((IOleServiceProvider)explorerWindow).QueryService(ref service, ref type, out browser);
+            IShellView view;
+            ((IShellBrowser)browser).QueryActiveShellView(out view);
+            IntPtr handle;
+            view.GetWindow(out handle);
+            return handle;
+        }
+        catch (Exception)
+        {
+            return IntPtr.Zero; // Not a folder window, or it was closed in the meantime.
+        }
+    }
+
+    static string ClassName(IntPtr window)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IOleServiceProvider
+    {
+        void QueryService(ref Guid service, ref Guid type, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+    }
+
+    // Declared up to the only method used. (Explorer does not offer this as IOleWindow.)
+    [ComImport, Guid("000214E3-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellView
+    {
+        void GetWindow(out IntPtr window);
+    }
+
+    // Only QueryActiveShellView is used; the others keep its position in the interface.
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellBrowser
+    {
+        void GetWindow();
+        void ContextSensitiveHelp();
+        void InsertMenusSB();
+        void SetMenuSB();
+        void RemoveMenusSB();
+        void SetStatusTextSB();
+        void EnableModelessSB();
+        void TranslateAcceleratorSB();
+        void BrowseObject();
+        void GetViewStateStream();
+        void GetControlWindow();
+        void SendControlMsg();
+        void QueryActiveShellView(out IShellView view);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public int Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+
+    delegate void WinEventProc(IntPtr hook, uint e, IntPtr window, int objectId, int childId,
+        uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc callback,
+        uint process, uint thread, uint flags);
+
+    [DllImport("user32.dll")]
+    static extern bool AddClipboardFormatListener(IntPtr window);
+
+    [DllImport("user32.dll")]
+    static extern bool RemoveClipboardFormatListener(IntPtr window);
+
+    [DllImport("user32.dll")]
+    static extern bool UnhookWinEvent(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+
+    [DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, uint kind);
+}

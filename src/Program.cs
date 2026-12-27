@@ -1,0 +1,331 @@
+// Saves what is on the clipboard as a new file in the folder given as the first argument, if there
+// is a conversion for it (see Conversion.cs), then selects the file in Explorer with its name
+// ready to be edited.
+//
+// Other arguments: none (offers to install this copy, or shows the settings), /settings, /hotkey (stays in the
+// background and does this on Ctrl+V in Explorer; see PasteHotkey.cs), /install and /install-hotkey (for install.ps1),
+// /uninstall, /update (the daily check) and /after-update (the first start of a new version).
+//
+// Compiled by build.ps1 with the C# 5 compiler included in Windows, so no newer syntax here.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("CopyPasteFile")]
+[assembly: AssemblyProduct("CopyPasteFile")]
+[assembly: AssemblyDescription("Saves what is on the clipboard as a file, and pastes the contents of files.")]
+[assembly: AssemblyCompany("ristflo")]
+[assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
+// Raise the minor number for new features and the major one for changes that break settings or habits. app.manifest
+// repeats it, and the tag of a release is v<version>.
+[assembly: AssemblyVersion("1.9.0.0")]
+[assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
+
+static class Program
+{
+    internal const string Name = "CopyPasteFile";
+
+    internal const string Repository = "https://github.com/ristflo/CopyPasteFile";
+
+    internal static readonly Version Version = Assembly.GetExecutingAssembly().GetName().Version;
+
+    internal static readonly string VersionText = AppVersions.Display(Version), NameAndVersion = Name + " " + VersionText;
+
+    // An update renames the file while it runs, so the path is read once.
+    internal static readonly string ExePath = Application.ExecutablePath;
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        string command = args.Length == 0 ? "" : args[0];
+        switch (command)
+        {
+            case "":
+                return Setup.Start();
+            case "/settings":
+                if (args.Length == 3 && args[1] == "installed")
+                {
+                    Updater.WaitForExit(args[2]); // Its settings window may still be open.
+                    return SettingsWindow.Run("Installed. Right-click an empty area in a folder and choose Paste as file. In Windows 11, it is under Show more options.");
+                }
+                return SettingsWindow.Run();
+            case "/install":
+            case "/install-hotkey":
+                try
+                {
+                    Setup.InstallQuietly(command == "/install-hotkey");
+                    return 0;
+                }
+                catch (Exception e)
+                {
+                    return Fail("CopyPasteFile could not be installed.\n\n" + e.Message);
+                }
+            case "/uninstall":
+                return Setup.Uninstall(IntPtr.Zero) ? 0 : 1;
+            case "/update":
+                return Updater.RunCheck();
+            case "/after-update":
+                return Updater.Finish(args);
+        }
+        if (args.Length != 1 || (command.StartsWith("/") && command != "/hotkey"))
+        {
+            return Fail("Usage: CopyPasteFile.exe [<folder> | /settings | /hotkey | /uninstall]");
+        }
+        try
+        {
+            ActiveRules.Load();
+        }
+        catch (Exception e)
+        {
+            return Fail("There is a problem with " + Settings.FileName + ".\n\n" + e.Message
+                + "\n\nCorrect it in the settings window or in " + Settings.FilePath);
+        }
+        if (args[0] == "/hotkey")
+        {
+            return PasteHotkey.Run();
+        }
+        int result = PasteInto(args[0], null);
+        FormatChoice.WaitUntilClosed();
+        return result;
+    }
+
+    // view is the Explorer view showing the folder, or null to search for it.
+    internal static int PasteInto(string folder, dynamic view)
+    {
+        PastedFile file = null;
+        ClipboardSnapshot clipboard;
+        ClipboardToFile used = null;
+        List<ClipboardToFile> formats;
+        try
+        {
+            clipboard = new ClipboardSnapshot();
+            formats = ActiveRules.ToFile();
+            if (!clipboard.IsCurrent)
+            {
+                // Probing text for SVG can cause delayed rendering.
+                clipboard = new ClipboardSnapshot();
+                formats = ActiveRules.ToFile();
+            }
+            byte[] data;
+            string problem;
+            used = FirstUsable(formats, delegate(ClipboardToFile conversion)
+            {
+                try
+                {
+                    return clipboard.Read(conversion.Read);
+                }
+                catch (ClipboardChangedException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // The failed read may have made the program supply its data, which counts as a change.
+                    clipboard = new ClipboardSnapshot();
+                    throw;
+                }
+            }, out data, out problem);
+            if (used == null)
+            {
+                return Fail(problem == null ? "There is nothing on the clipboard that can be saved as a file."
+                    : "The file could not be saved.\n\n" + problem);
+            }
+            string name = used.FileName + " " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss",
+                System.Globalization.CultureInfo.InvariantCulture);
+            file = PastedFile.Create(Path.GetFullPath(folder), name, used.Extension, data, formats.Count > 1);
+        }
+        catch (Exception e)
+        {
+            return Fail("The file could not be saved.\n\n" + e.Message);
+        }
+
+        SelectInExplorer(file.FilePath, view, true);
+        FormatChoice.Offer(file, used, formats, view, clipboard);
+        return 0;
+    }
+
+    // Returns the first format that can be read, or null. Those before it, which were announced but are not
+    // usable, are removed from the list. problem is the first reason why one could not be read, or null.
+    internal static ClipboardToFile FirstUsable(List<ClipboardToFile> formats, Func<ClipboardToFile, byte[]> read,
+        out byte[] data, out string problem)
+    {
+        problem = null;
+        foreach (ClipboardToFile conversion in formats.ToArray())
+        {
+            try
+            {
+                data = read(conversion);
+            }
+            catch (ClipboardChangedException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                problem = problem ?? e.Message;
+                data = null;
+            }
+            if (data != null)
+            {
+                return conversion;
+            }
+            formats.Remove(conversion);
+        }
+        data = null;
+        return null;
+    }
+
+    internal static int Fail(string message)
+    {
+        MessageBox.Show(message, Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return 1;
+    }
+
+    // The file is already saved at this point, so a failure here is not worth an error message.
+    // If wanted, Explorer also starts to rename it.
+    internal static void SelectInExplorer(string file, dynamic view, bool rename)
+    {
+        try
+        {
+            if (SelectInOpenView(file, view ?? FindOpenView(Path.GetDirectoryName(file)), rename))
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // Explorer did not cooperate; use the fallback.
+        }
+        OpenFolderAndSelect(file, rename);
+    }
+
+    static bool SelectInOpenView(string file, dynamic view, bool rename)
+    {
+        const int Select = 1, Edit = 3, DeselectOthers = 4, EnsureVisible = 8, Focus = 16;
+
+        if (view == null)
+        {
+            return false;
+        }
+
+        // The view learns about the new file with a delay, so repeat until it is really selected.
+        SHChangeNotify(0x2 /* SHCNE_CREATE */, 0x1005 /* SHCNF_PATHW | SHCNF_FLUSH */, file, IntPtr.Zero);
+        dynamic item = view.Folder.ParseName(Path.GetFileName(file));
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            view.SelectItem(item, Select | DeselectOthers | EnsureVisible | Focus);
+            dynamic selected = view.SelectedItems();
+            if (selected.Count == 1 && SamePath((string)selected.Item(0).Path, file))
+            {
+                if (rename)
+                {
+                    view.SelectItem(item, Edit | DeselectOthers | EnsureVisible | Focus);
+                }
+                return true;
+            }
+            Thread.Sleep(100);
+        }
+        return false;
+    }
+
+    // Finds the view the user most likely clicked in: the active Explorer window if it shows the
+    // folder, then the desktop, then any other window showing the folder.
+    static dynamic FindOpenView(string folder)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        dynamic windows = shell.Windows();
+        long active = GetForegroundWindow().ToInt64();
+        dynamic other = null;
+
+        for (int i = 0; i < windows.Count; i++)
+        {
+            try
+            {
+                dynamic window = windows.Item(i);
+                dynamic view = window.Document;
+                if (SamePath((string)view.Folder.Self.Path, folder))
+                {
+                    if ((long)window.HWND == active)
+                    {
+                        return view;
+                    }
+                    other = view;
+                }
+            }
+            catch (Exception)
+            {
+                // Not a folder window, or it was closed in the meantime.
+            }
+        }
+
+        if (IsDesktop(folder))
+        {
+            dynamic desktop = FindDesktop(windows);
+            if (desktop != null)
+            {
+                return desktop.Document;
+            }
+        }
+        return other;
+    }
+
+    internal static dynamic FindDesktop(dynamic windows)
+    {
+        object location = 0, root = null;
+        int handle = 0;
+        return windows.FindWindowSW(ref location, ref root, 8 /* SWC_DESKTOP */,
+            ref handle, 1 /* SWFO_NEEDDISPATCH */);
+    }
+
+    static bool SamePath(string a, string b)
+    {
+        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsDesktop(string folder)
+    {
+        return SamePath(folder, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+    }
+
+    // Starts the rename only if it has to open a new window; otherwise it just selects the file.
+    static void OpenFolderAndSelect(string file, bool rename)
+    {
+        const uint OpenDesktop = 2;
+        uint edit = rename ? 1u : 0;
+
+        IntPtr item;
+        uint attributes;
+        if (SHParseDisplayName(file, IntPtr.Zero, out item, 0, out attributes) != 0)
+        {
+            return;
+        }
+        try
+        {
+            SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero,
+                IsDesktop(Path.GetDirectoryName(file)) ? edit | OpenDesktop : edit);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(item);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetForegroundWindow();
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern void SHChangeNotify(int eventId, uint flags, string path, IntPtr unused);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr item,
+        uint attributesIn, out uint attributesOut);
+
+    [DllImport("shell32.dll")]
+    static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
+}

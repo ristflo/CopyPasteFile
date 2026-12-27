@@ -1,0 +1,19 @@
+# The conventions this code follows. Visual Studio and VS Code read this file.
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,xaml,ps1}]
+indent_size = 4
+
+[*.{manifest,svg}]
+indent_size = 2
+
+[*.cs]
+# build.ps1 uses the compiler included in Windows, which knows C# 5.
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true

@@ -1,0 +1,258 @@
+// Installs the program for the current user, without administrator rights, and removes it again. It works only with
+// the files named in AppFiles and never deletes a folder with its contents, because a copy may be in Downloads or on
+// the desktop. The tests pass temporary folders and a registry key of their own.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Microsoft.Win32;
+
+static class AppFiles
+{
+    internal const string Exe = "CopyPasteFile.exe", Readme = "README.md", License = "LICENSE.txt", UpdatesFolder = "updates";
+
+    internal static readonly string[] Package = { Exe, Readme, License };
+    internal static readonly string[] Data = { Settings.FileName, ProgramState.FileName };
+
+    // The documents of this program in the folder. Elsewhere than in the install folder, the README.md may be another's.
+    internal static List<string> Documents(string folder, bool installFolder)
+    {
+        string readme = Path.Combine(folder, Readme);
+        bool ours = installFolder;
+        if (!ours && File.Exists(readme))
+        {
+            using (var reader = new StreamReader(readme))
+            {
+                ours = (reader.ReadLine() ?? "").Trim() == "# CopyPasteFile";
+            }
+        }
+        return new[] { readme, Path.Combine(folder, License) }.Where(delegate(string file) { return ours && File.Exists(file); }).ToList();
+    }
+
+    // What an update leaves in the updates folder. Files first, then the folders that should be empty.
+    internal static void Downloads(string dataFolder, List<string> files, List<string> folders)
+    {
+        string updates = Path.Combine(dataFolder, UpdatesFolder);
+        if (!Directory.Exists(updates)) return;
+        files.AddRange(Directory.GetFiles(updates, "CopyPasteFile-*-win-portable.zip"));
+        foreach (string folder in Directory.GetDirectories(updates, "CopyPasteFile-*"))
+        {
+            files.AddRange(Package.Select(delegate(string name) { return Path.Combine(folder, name); }).Where(File.Exists));
+            folders.Add(folder);
+        }
+        folders.Add(updates);
+    }
+}
+
+class RemovalPlan
+{
+    internal readonly List<string> Files = new List<string>();
+    internal readonly List<string> Folders = new List<string>(); // Removed only if they are empty then
+}
+
+class Installation
+{
+    internal const string MenuKey = @"Software\Classes\Directory\Background\shell\CopyPasteFile",
+        AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CopyPasteFile";
+
+    internal readonly string Folder;
+    readonly RegistryKey root;
+    readonly string startMenu;
+
+    internal Installation(RegistryKey root, string folder, string startMenu)
+    {
+        this.root = root;
+        Folder = folder;
+        this.startMenu = startMenu;
+    }
+
+    internal static Installation ForCurrentUser()
+    {
+        return new Installation(Registry.CurrentUser,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\CopyPasteFile"),
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs));
+    }
+
+    internal string InstalledExe { get { return Path.Combine(Folder, AppFiles.Exe); } }
+
+    internal string Shortcut { get { return Path.Combine(startMenu, "CopyPasteFile.lnk"); } }
+
+    internal bool IsInstalled(string exe)
+    {
+        return SamePath(Path.GetDirectoryName(exe), Folder);
+    }
+
+    // A build of the source code, in its folder or up to five folders below it. It never updates or deletes itself.
+    internal static bool IsDevBuild(string folder)
+    {
+        var parent = new DirectoryInfo(folder);
+        for (int level = 0; level <= 5 && parent != null; level++, parent = parent.Parent)
+        {
+            if (File.Exists(Path.Combine(parent.FullName, @"src\Program.cs"))) return true;
+        }
+        return false;
+    }
+
+    // Copies the program and, if there are none yet, its settings, and returns the installed program. A copy that is
+    // running there goes on; the caller restarts the background program.
+    internal string Install(string exe)
+    {
+        string from = Path.GetDirectoryName(exe);
+        Directory.CreateDirectory(Folder);
+        // As new files, so that Windows does not treat them as downloads and ask before each start.
+        using (StagedFile staged = Stage(exe))
+        {
+            string old = InstalledExe + UpdateSwap.OldSuffix;
+            bool replaces = File.Exists(InstalledExe);
+            if (replaces)
+            {
+                File.Delete(old);
+                File.Move(InstalledExe, old);
+            }
+            try
+            {
+                File.Move(staged.FilePath, InstalledExe);
+            }
+            catch
+            {
+                if (replaces) File.Move(old, InstalledExe);
+                throw;
+            }
+            UpdateSwap.TryDelete(old);
+        }
+        foreach (string document in AppFiles.Documents(from, false))
+        {
+            Publish(document, Path.Combine(Folder, Path.GetFileName(document)));
+        }
+        if (!File.Exists(Path.Combine(Folder, Settings.FileName)))
+        {
+            foreach (string name in AppFiles.Data.Where(delegate(string n) { return File.Exists(Path.Combine(from, n)); }))
+            {
+                Publish(Path.Combine(from, name), Path.Combine(Folder, name));
+            }
+        }
+        Register();
+        return InstalledExe;
+    }
+
+    StagedFile Stage(string source)
+    {
+        return new StagedFile(Folder, delegate(FileStream stream)
+        {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) input.CopyTo(stream);
+        });
+    }
+
+    void Publish(string source, string target)
+    {
+        using (StagedFile staged = Stage(source))
+        {
+            File.Delete(target);
+            File.Move(staged.FilePath, target);
+        }
+    }
+
+    // The menu entry, the entry in the Start menu and the one under Installed apps
+    internal void Register()
+    {
+        string exe = InstalledExe;
+        using (RegistryKey menu = root.CreateSubKey(MenuKey))
+        using (RegistryKey command = menu.CreateSubKey("command"))
+        {
+            menu.SetValue("", "Paste as file");
+            menu.SetValue("Icon", exe);
+            // "%V\." instead of "%V": for a drive root, "C:\" would end in \" and be parsed as an escaped quote.
+            command.SetValue("", "\"" + exe + "\" \"%V\\.\"");
+        }
+        using (RegistryKey app = root.CreateSubKey(AppKey))
+        {
+            app.SetValue("DisplayName", Program.Name);
+            app.SetValue("DisplayVersion", Program.VersionText);
+            app.SetValue("Publisher", "ristflo");
+            app.SetValue("InstallLocation", Folder);
+            app.SetValue("DisplayIcon", exe);
+            app.SetValue("UninstallString", "\"" + exe + "\" /uninstall");
+            app.SetValue("URLInfoAbout", Program.Repository);
+            app.SetValue("NoModify", 1);
+            app.SetValue("NoRepair", 1);
+            app.SetValue("EstimatedSize", (int)(new FileInfo(exe).Length / 1024));
+        }
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        dynamic link = shell.CreateShortcut(Shortcut);
+        link.TargetPath = exe;
+        link.Arguments = "/settings";
+        link.WorkingDirectory = Folder;
+        link.Save();
+        File.Delete(Path.Combine(startMenu, "CopyPasteFile settings.lnk")); // Its name in 1.8
+    }
+
+    // Removes what refers to this copy, and leaves what belongs to another one.
+    internal void Unregister(string exe)
+    {
+        BackgroundProgram.SetStartup(root, exe, false);
+        using (RegistryKey command = root.OpenSubKey(MenuKey + @"\command"))
+        {
+            if (command != null && (command.GetValue("") as string ?? "").StartsWith("\"" + exe + "\"", StringComparison.OrdinalIgnoreCase))
+            {
+                command.Close();
+                root.DeleteSubKeyTree(MenuKey, false);
+            }
+        }
+        if (IsInstalled(exe))
+        {
+            root.DeleteSubKeyTree(AppKey, false);
+            File.Delete(Shortcut);
+            File.Delete(Path.Combine(startMenu, "CopyPasteFile settings.lnk"));
+        }
+    }
+
+    internal RemovalPlan PlanRemoval(string exe, bool withSettings)
+    {
+        var plan = new RemovalPlan();
+        string folder = Path.GetDirectoryName(exe);
+        plan.Files.Add(exe);
+        plan.Files.Add(exe + UpdateSwap.OldSuffix);
+        plan.Files.AddRange(AppFiles.Documents(folder, IsInstalled(exe)));
+        AppFiles.Downloads(folder, plan.Files, plan.Folders);
+        if (withSettings) plan.Files.AddRange(AppFiles.Data.Select(delegate(string name) { return Path.Combine(folder, name); }));
+        // Only a folder of its own, never one such as Downloads that happens to be empty.
+        if (IsInstalled(exe) || Path.GetFileName(folder).StartsWith("CopyPasteFile", StringComparison.OrdinalIgnoreCase)) plan.Folders.Add(folder);
+        return plan;
+    }
+
+    static bool SamePath(string a, string b)
+    {
+        return Path.GetFullPath(a).TrimEnd('\\').Equals(Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+// A running program cannot delete itself, so a small script does it afterwards. It deletes each file by its full name
+// and the folders only if they are empty, without wildcards. The Windows tools have full paths, because PATH may lead
+// to others with the same names, such as the find of Git.
+static class CleanupScript
+{
+    internal static string Build(int processId, RemovalPlan plan)
+    {
+        var text = new StringBuilder("@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >NUL\r\nset tries=0\r\nset tools=%SystemRoot%\\System32\r\n:wait\r\n");
+        text.AppendLine("\"%tools%\\tasklist.exe\" /FI \"PID eq " + processId + "\" /FO CSV /NH 2>NUL | \"%tools%\\find.exe\" \"\"\"" + processId + "\"\"\" >NUL");
+        text.AppendLine("if errorlevel 1 goto remove\r\nset /a tries+=1\r\nif %tries% GEQ 60 goto remove\r\n\"%tools%\\ping.exe\" -n 2 127.0.0.1 >NUL\r\ngoto wait\r\n:remove");
+        plan.Files.ForEach(delegate(string file) { text.AppendLine("del /f /q \"" + file.Replace("%", "%%") + "\" 2>NUL"); });
+        plan.Folders.ForEach(delegate(string folder) { text.AppendLine("rmdir \"" + folder.Replace("%", "%%") + "\" 2>NUL"); });
+        text.AppendLine("(goto) 2>NUL & del /f /q \"%~f0\""); // Ends the script before it deletes itself.
+        return text.ToString();
+    }
+
+    internal static void Start(RemovalPlan plan)
+    {
+        string file = Path.Combine(Path.GetTempPath(), "CopyPasteFile-cleanup-" + Guid.NewGuid().ToString("N") + ".cmd");
+        File.WriteAllText(file, Build(Process.GetCurrentProcess().Id, plan), new UTF8Encoding(false));
+        // Not in the folder that is removed, because that would lock it.
+        Process.Start(new ProcessStartInfo("cmd.exe", "/d /v:off /s /c \"\"" + file + "\"\"")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath()
+        }).Dispose();
+    }
+}

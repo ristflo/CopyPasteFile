@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>CopyPasteFile</title>
+  <!-- The icon in the notification area for a light taskbar. make-icons.ps1 changes the colors for a dark one. -->
+  <path fill="none" stroke="#000000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M4.8 3H3.6A1.2 1.2 0 0 0 2.4 4.2V13.2A1.2 1.2 0 0 0 3.6 14.4H12.4A1.2 1.2 0 0 0 13.6 13.2V4.2A1.2 1.2 0 0 0 12.4 3H11.2"/>
+  <path fill="#000000" d="M5.8 1.2H10.2A.6 .6 0 0 1 10.8 1.8V4.2H5.2V1.8A.6 .6 0 0 1 5.8 1.2Z"/>
+  <path fill="#16A34A" d="M5.8 12.6L7.8 10.12H6.5V5.6H5.1V10.12H3.8Z"/>
+  <path fill="#1670D0" d="M10.2 5.6L12.2 8.08H10.9V12.6H9.5V8.08H8.2Z"/>
+</svg>

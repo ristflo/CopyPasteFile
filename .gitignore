@@ -1,0 +1,6 @@
+/build/
+
+# Portable packages made by tools\make-portable.ps1
+/dist/
+
+*.log
