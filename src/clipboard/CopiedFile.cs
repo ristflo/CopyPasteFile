@@ -135,10 +135,12 @@ sealed class CopiedFile
                 }
                 if (!contents.ContainsKey(format))
                 {
-                    byte[] data = conversion.Read(path);
-                    if (data != null && data.Length > 0)
+                    foreach (KeyValuePair<uint, byte[]> item in conversion.ReadFormats(path, format))
                     {
-                        contents.Add(format, data);
+                        if (item.Value != null && item.Value.Length > 0 && !contents.ContainsKey(item.Key))
+                        {
+                            contents.Add(item.Key, item.Value);
+                        }
                     }
                 }
             }

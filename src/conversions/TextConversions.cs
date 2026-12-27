@@ -14,8 +14,15 @@ class TextFileToText : FileToClipboard
         ".txt", ".md", ".log", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".toml", ".svg", ".html", ".htm",
         ".css", ".js", ".ts", ".py", ".cs", ".xaml", ".cpp", ".c", ".h", ".java", ".sql", ".ps1", ".bat", ".sh", ".tex", ".mod",
         ".hpp", ".ino", ".patch", ".diff", ".rs", ".go", ".kt", ".kts", ".swift", ".rb", ".php", ".lua", ".r", ".m", ".vb",
-        ".fs", ".psm1", ".cmd", ".bib", ".sty", ".scad", ".gcode", ".nc", ".kicad_mod", ".kicad_pcb"
+        ".fs", ".psm1", ".cmd", ".bib", ".sty", ".scad", ".gcode", ".nc", ".kicad_mod", ".kicad_pcb",
+        ".text", ".rst", ".adoc", ".srt", ".vtt", ".ics", ".vcf", ".jsonl", ".geojson", ".gpx", ".kml", ".xsd", ".xsl", ".xslt",
+        ".jsx", ".tsx", ".mjs", ".vue", ".scss", ".less", ".ipynb", ".cc", ".cxx", ".hh", ".hxx", ".pl", ".jl", ".dart", ".scala",
+        ".gradle", ".hs", ".f90", ".pas", ".asm", ".vbs", ".ahk", ".bash", ".zsh", ".conf", ".config", ".properties", ".env",
+        ".reg", ".inf", ".csproj", ".sln", ".props", ".targets", ".resx", ".gitignore", ".gitattributes", ".editorconfig"
     };
+
+    // Usual text files without an extension
+    static readonly string[] Names = { "README", "LICENSE", "COPYING", "AUTHORS", "CHANGELOG", "NOTICE", "Makefile", "Dockerfile" };
 
     internal override string Name { get { return "Text file to text"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
@@ -31,7 +38,7 @@ class TextFileToText : FileToClipboard
 
     internal override bool Accepts(string file)
     {
-        return HasExtension(file, Extensions);
+        return HasExtension(file, Extensions) || Array.Exists(Names, Path.GetFileName(file).Equals);
     }
 
     internal override uint Format(RunningApp target)
@@ -41,7 +48,12 @@ class TextFileToText : FileToClipboard
 
     internal override byte[] Read(string file)
     {
-        string text = Decode(ReadAll(file, MaxSize));
+        return ToClipboard(Decode(ReadAll(file, MaxSize)));
+    }
+
+    // Returns null if there is no text.
+    internal static byte[] ToClipboard(string text)
+    {
         // Windows programs expect both characters at the end of a line, and a zero at the end of the text.
         return string.IsNullOrEmpty(text) ? null
             : Encoding.Unicode.GetBytes(text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n") + "\0");

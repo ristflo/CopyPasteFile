@@ -125,8 +125,29 @@ class DrawingToSvgFile : ClipboardToFile
         {
             return null;
         }
-        byte[] data = new UTF8Encoding(false).GetBytes(Clipboard.GetText(TextDataFormat.UnicodeText));
-        return IsSvg(data) ? data : null;
+        string text = Clipboard.GetText(TextDataFormat.UnicodeText);
+        return FromCode(DataAddress.ReadSvg(text) ?? text);
+    }
+
+    // Inside a web page, SVG needs no namespaces, but programs cannot open a file without them.
+    internal static byte[] FromCode(string code)
+    {
+        var utf8 = new UTF8Encoding(false);
+        byte[] data = utf8.GetBytes(code);
+        string space;
+        if (!IsSvg(data, out space))
+        {
+            return null;
+        }
+        Match root = Regex.Match(code, @"\A(?:\s|\uFEFF|<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^\[>]*(?:\[.*?\]\s*)?>)*<svg", RegexOptions.Singleline);
+        if (!root.Success)
+        {
+            return data;
+        }
+        string missing = (space == "" ? " xmlns=\"http://www.w3.org/2000/svg\"" : "")
+            + (code.Contains("xlink:") && !code.Contains("xmlns:xlink") ? " xmlns:xlink=\"http://www.w3.org/1999/xlink\"" : "");
+        byte[] complete = utf8.GetBytes(code.Insert(root.Length, missing));
+        return IsSvg(complete) ? complete : data;
     }
 
     internal static byte[] TrimPadding(byte[] data)
@@ -148,6 +169,13 @@ class DrawingToSvgFile : ClipboardToFile
 
     internal static bool IsSvg(byte[] data)
     {
+        string space;
+        return IsSvg(data, out space);
+    }
+
+    static bool IsSvg(byte[] data, out string space)
+    {
+        space = "";
         // Only inspect the root. Illustrator can define entities in a DOCTYPE and use them for its namespaces.
         // Nothing is loaded from outside, and the limit stops entities that expand endlessly.
         var options = new XmlReaderSettings
@@ -158,8 +186,9 @@ class DrawingToSvgFile : ClipboardToFile
         {
             using (var reader = XmlReader.Create(new MemoryStream(data), options))
             {
-                return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "svg"
-                    && (reader.NamespaceURI == "" || reader.NamespaceURI == "http://www.w3.org/2000/svg");
+                bool isSvg = reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "svg";
+                space = reader.NamespaceURI;
+                return isSvg && (space == "" || space == "http://www.w3.org/2000/svg");
             }
         }
         catch (XmlException)

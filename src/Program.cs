@@ -24,7 +24,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
 // Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
 // that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.10.0")]
+[assembly: AssemblyVersion("1.11.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program
@@ -234,10 +234,16 @@ static class Program
         return false;
     }
 
-    // Finds the view the user most likely clicked in: the active Explorer window if it shows the
-    // folder, then the desktop, then any other window showing the folder.
+    // Finds the view the user most likely clicked in: the one with the keyboard focus, then the active
+    // Explorer window if it shows the folder, then the desktop, then any other window showing the folder.
     static dynamic FindOpenView(string folder)
     {
+        // Several tabs of one window can show the same folder, and only one of them is visible.
+        dynamic focused = PasteHotkey.FocusedView();
+        if (focused != null && SamePath((string)focused.Folder.Self.Path, folder))
+        {
+            return focused;
+        }
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
         dynamic windows = shell.Windows();
         long active = GetForegroundWindow().ToInt64();

@@ -5,12 +5,13 @@ CopyPasteFile adds **Paste as file** to the menu you get when you right-click an
 | Copied | File |
 |---|---|
 | Objects in Rhino 8 or 9 | .3dm, .svg, .pdf, .dwg, .png or .jpg |
+| Components in Grasshopper | .gh, .ghx |
 | Artwork in Illustrator | .svg, .pdf, .png or .jpg |
 | Cells in Excel | .csv, .tsv, .md, .png, .jpg or .txt; also .xml with formulas and .tex |
 | Text in a browser, Word, Outlook or OneNote | .md, .html, .rtf (Word and Outlook) or .txt; the first table also as .csv |
 | Equation in Word, PowerPoint or OneNote | .mml |
-| Image | .png or .jpg; also .tif |
-| Chart or shape in Office or Visio | .emf |
+| Image, also as text such as `data:image/png;base64,…` | .png or .jpg; also .tif |
+| Chart or shape in Office or Visio | .png or .jpg; also .emf |
 | JSON, the output of `git diff`, a selection in KiCad's board editor, a web address | .json, .patch, .kicad_pcb, .url |
 | Text | .txt |
 
@@ -91,6 +92,7 @@ With the background program running, copy a single file in Explorer, switch to t
 |---|---|---|
 | .png, .jpg, .bmp, .gif, .tif, .webp, .heic, .avif, .jxr, .ico | Rhino 8 and 9, Word | Picture |
 | .3dm, up to 500 MB | Rhino 8 and 9 | Objects |
+| .gh, .ghx | Grasshopper in Rhino 8 and 9 | Components and wires |
 | .svg | Rhino 8 and 9 | Curves |
 | .pdf | Illustrator, InDesign, Photoshop | Artwork |
 | .csv, .tsv | Excel | Cells |
@@ -104,7 +106,9 @@ With the background program running, copy a single file in Explorer, switch to t
 
 When one of these programs becomes active, the contents are added to the clipboard next to the copied file. The file can therefore still be pasted in Explorer afterwards. Programs that accept both a file and its contents may then choose the contents until something else is copied. You can choose other programs in the settings.
 
-Transparent areas of pictures become white, because many programs ignore transparency on the clipboard and would show them black. Reading .webp, .heic and .avif files needs the free image extensions from the Microsoft Store, which Windows 11 usually includes; .heic files also need the HEVC extension.
+Pictures with transparent areas are offered in two forms: as PNG, which keeps the transparency, and as a plain bitmap on white for programs that do not read PNG from the clipboard. The program you paste into chooses. Reading .webp, .heic and .avif files needs the free image extensions from the Microsoft Store, which Windows 11 usually includes; .heic files also need the HEVC extension.
+
+To paste a Grasshopper file, press Ctrl+V in the Grasshopper window, not in the model. The components are added to the open definition. Definitions of Grasshopper 2 are not supported.
 
 In a .csv file, the separator can be a comma, a semicolon or a tab. Decimal commas, as in `1,5;2,5`, are recognized. A .tsv file uses tabs. An explicit `sep=` line takes precedence. Numbers with leading zeros and numbers with more than 15 digits stay text when pasted into Excel. Exporting up to one million cells to CSV preserves the displayed values. When opening a CSV, spreadsheet programs may interpret values beginning with `=` as formulas.
 
@@ -125,7 +129,7 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
   - **Find similar…** looks for the same file in neighboring folders, the Start menu, the registered programs and the running ones, and for other programs of the same product. You choose which of them to add. After adding programs, it is offered by itself if files with the same name are found.
   - An executable stands for one file or, with **In any folder**, for every file with its name. It can be limited to a main version. Programs that move to a new folder with each update are added for any folder.
 - **Add program** below the sidebar lets you choose a program that is running, or its file with **Browse…**. The buttons beside its name duplicate or delete it.
-- **App** turns the background program on or off, and has the updates, the installation and the settings file. What you change there applies at once, without saving, except for **Restore defaults**. It also shows the last copied file that could not be converted.
+- **App** turns the background program on or off, and has the updates, the installation and the settings file. What you change there applies at once, without saving, except for **Restore defaults**. It also shows the last problem, such as a copied file that could not be converted.
 - **About** shows the version, the license and a link to the project page.
 
 The sidebar lists only the programs that Windows finds on this computer. The others stay in the settings; the link above **Add program** shows them.
@@ -162,6 +166,7 @@ The complete lists, with the programs of the default settings.
 |---|---|---|
 | .png, .jpg, .jpeg, .bmp, .gif, .tif, .tiff, .webp, .heic, .heif, .avif, .jxr, .wdp, .ico | Picture | Rhino 8 and 9, Word |
 | .3dm | Rhino objects (Rhino 6 or later) | Rhino 8 and 9 |
+| .gh, .ghx | Grasshopper components | Rhino 8 and 9, in the Grasshopper window |
 | .svg | Drawing | Rhino 8 and 9 |
 | .pdf | Artwork | Illustrator, InDesign, Photoshop |
 | .csv, .tsv | Cells | Excel |
@@ -174,13 +179,14 @@ The complete lists, with the programs of the default settings.
 | Text files, see below | Text | Word, Notepad, Notepad++, KiCad |
 | .3dm, .blend, .stl, .mp4, .m4v, .mov, .avi, .wmv, .mkv | The preview shown in Explorer | Word, PowerPoint, Outlook, OneNote |
 
-Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xml, .yaml, .yml, .ini, .cfg, .toml, .svg, .html, .htm, .css, .js, .ts, .py, .cs, .xaml, .cpp, .c, .h, .hpp, .java, .sql, .ps1, .psm1, .bat, .cmd, .sh, .tex, .mod, .ino, .patch, .diff, .rs, .go, .kt, .kts, .swift, .rb, .php, .lua, .r, .m, .vb, .fs, .bib, .sty, .scad, .gcode, .nc, .kicad_mod and .kicad_pcb.
+Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xml, .yaml, .yml, .ini, .cfg, .toml, .svg, .html, .htm, .css, .js, .ts, .py, .cs, .xaml, .cpp, .c, .h, .hpp, .java, .sql, .ps1, .psm1, .bat, .cmd, .sh, .tex, .mod, .ino, .patch, .diff, .rs, .go, .kt, .kts, .swift, .rb, .php, .lua, .r, .m, .vb, .fs, .bib, .sty, .scad, .gcode, .nc, .kicad_mod, .kicad_pcb, .text, .rst, .adoc, .srt, .vtt, .ics, .vcf, .jsonl, .geojson, .gpx, .kml, .xsd, .xsl, .xslt, .jsx, .tsx, .mjs, .vue, .scss, .less, .ipynb, .cc, .cxx, .hh, .hxx, .pl, .jl, .dart, .scala, .gradle, .hs, .f90, .pas, .asm, .vbs, .ahk, .bash, .zsh, .conf, .config, .properties, .env, .reg, .inf, .csproj, .sln, .props, .targets, .resx, .gitignore, .gitattributes and .editorconfig, and files named README, LICENSE, COPYING, AUTHORS, CHANGELOG, NOTICE, Makefile or Dockerfile without an extension.
 
 ### Files that can be created in Explorer
 
 | New file | Made from |
 |---|---|
 | .3dm | Rhino objects |
+| .gh, .ghx | Components copied in Grasshopper, or their text copied from a web page |
 | .svg, .pdf | A drawing copied in Rhino or Illustrator |
 | .dwg | A drawing copied in Rhino |
 | .emf ¹ | A drawing copied in Excel, PowerPoint, Word or Visio |
@@ -188,7 +194,7 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | .tsv | Excel cells |
 | .xml ¹ (spreadsheet), .tex ¹ (table) | Excel cells |
 | .mml | An equation copied in Word, PowerPoint or OneNote |
-| .png, .jpg | A picture copied in any program |
+| .png, .jpg | A picture copied in any program, a picture as text (`data:image/…`), or a drawing if the program copies neither a picture nor text |
 | .tif ¹ | A picture copied in any program |
 | .md | Formatted text copied in a browser, Word, Outlook, OneNote or Excel |
 | .html | Formatted text copied in a browser, Word, Outlook or OneNote |
@@ -208,7 +214,7 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | Clipboard format | Written for | Read for |
 |---|---|---|
 | `CF_HDROP` (15, the copied files) | — | Every conversion from a file |
-| `CF_UNICODETEXT` (13) | Text files, .url files | .txt, .json, .patch, .kicad_pcb, .url, SVG code copied as text; Excel cells together with `Csv` |
+| `CF_UNICODETEXT` (13) | Text files, .url files, .gh and .ghx files | .txt, .json, .patch, .kicad_pcb, .gh, .ghx, .url, SVG code and pictures copied as text; Excel cells together with `Csv` |
 | `Csv` | — | Recognizing Excel cells for .csv, .tsv, .tex and .md; the contents come from the Unicode text |
 | `XML Spreadsheet` | .csv and .tsv files pasted into Excel | .xml spreadsheet |
 | `HTML Format` | .csv, .tsv, .html and .md files | .md, .html, and .csv from a copied table |
@@ -216,8 +222,10 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | `MathML` | .mml files | .mml |
 | `MathML Presentation` | — | .mml |
 | `CF_DIB` (8) | Picture files, Explorer previews | .png, .jpg, .tif |
-| `CF_BITMAP` (2), `CF_DIBV5` (17), `PNG` | — | .png, .jpg, .tif |
-| `CF_ENHMETAFILE` (14) | — | .emf |
+| `PNG` | Picture files with transparent areas | .png, .jpg, .tif |
+| `CF_BITMAP` (2), `CF_DIBV5` (17), `image/png`, `image/webp`, `image/tiff`, `image/bmp`, `image/gif`, `GIF` | — | .png, .jpg, .tif |
+| `image/jpeg`, `image/jpg`, `JFIF` | — | .jpg without a further loss of quality; .png, .tif |
+| `CF_ENHMETAFILE` (14) | — | .emf; .png, .jpg and .tif if there is neither a picture nor text |
 | `image/x-inkscape-svg` | .svg files pasted into Rhino | .svg |
 | `image/svg+xml` | .svg files pasted into other programs | .svg |
 | `Scalable Vector Graphics` | — | .svg |
@@ -225,12 +233,13 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | `Rhino <version> 3DM Geometry` | .3dm files, for the Rhino version that is pasted into | .3dm |
 | `AutoCAD.r15` to `AutoCAD.r30` | — | .dwg, from the temporary file whose path the format holds |
 
-The conversions to .json, .patch, .kicad_pcb and .url have no clipboard format of their own: they check what the copied text contains.
+The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboard format of their own: they check what the copied text contains.
 
 ## Limits
 
 - The conversions to Office programs, Adobe programs, browsers and KiCad have only been tested without these programs. If a program ignores the added contents, it pastes as before.
 - Large files can take a moment to prepare. The background program skips images above 256 MB or 64 megapixels and tables above 20 MB, one million cells or 64 million characters of spreadsheet XML. JPEG export also has a 64 megapixel limit. DWG export reads up to 500 MB from a drive-letter path supplied by the drawing program.
+- Grasshopper files are converted with the library `GH_IO.dll` of the Rhino version installed on this computer. Without Rhino, only .ghx files can be used and created. Tested with the copy and paste functions of Grasshopper in Rhino 8 and 9, but not yet by hand in its window.
 - Transparency is kept in a new file if the source program puts PNG data on the clipboard, as browsers usually do.
 - A .jpg file is smaller than a .png file, but has no transparency, and text and lines get slightly blurred.
 - Existing files are never overwritten.
@@ -253,7 +262,7 @@ The conversions to .json, .patch, .kicad_pcb and .url have no clipboard format o
 | Problem | What to do |
 |---|---|
 | **Paste as file** is missing | In Windows 11, look under **Show more options**. The entry exists only if CopyPasteFile is installed. |
-| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If the clipboard also holds text, as from Excel, use the menu entry. |
+| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If the clipboard also holds text, as from Excel, use the menu entry. If another program has reserved Ctrl+V, the page App says so. |
 | A copied file is not pasted into a program | The page App names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
 | Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. If it copies SVG code as text, use the menu entry instead of Ctrl+V. |
 | The settings report a mistake in `conversions.ini` | Correct the line it names, or save in the settings to replace the file. |

@@ -3,6 +3,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 
 // For files that other programs cannot show, such as 3D models and videos.
@@ -128,7 +129,7 @@ class FilePreviewToPicture : FileToClipboard
 // Office copies charts and shapes also as a metafile, which programs that cannot read .svg often can.
 class DrawingToEmfFile : ClipboardToFile
 {
-    const uint EnhancedMetafile = 14;
+    internal const uint EnhancedMetafile = 14;
     const uint MaxSize = 256u << 20;
 
     internal override string Name { get { return "Drawing to .emf file"; } }
@@ -176,6 +177,36 @@ class DrawingToEmfFile : ClipboardToFile
         finally
         {
             CloseClipboard();
+        }
+    }
+
+    // The drawing as a picture on white, for programs that copy nothing else. 300 dots per inch, or fewer if it is large.
+    internal static Bitmap Draw(byte[] data)
+    {
+        const double Dots = 300, MaxSide = 10000, MaxPixels = 32000000;
+        if (!IsMetafile(data))
+        {
+            return null;
+        }
+        using (var stream = new MemoryStream(data))
+        using (var metafile = new Metafile(stream))
+        {
+            // In hundredths of a millimeter
+            double width = metafile.PhysicalDimension.Width * Dots / 2540, height = metafile.PhysicalDimension.Height * Dots / 2540;
+            if (!(width > 0 && height > 0))
+            {
+                return null;
+            }
+            double scale = Math.Min(1, Math.Min(MaxSide / Math.Max(width, height), Math.Sqrt(MaxPixels / (width * height))));
+            var image = new Bitmap(Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)), PixelFormat.Format24bppRgb);
+            image.SetResolution((float)(Dots * scale), (float)(Dots * scale));
+            using (Graphics graphics = Graphics.FromImage(image))
+            {
+                graphics.Clear(Color.White);
+                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                graphics.DrawImage(metafile, new Rectangle(0, 0, image.Width, image.Height));
+            }
+            return image;
         }
     }
 

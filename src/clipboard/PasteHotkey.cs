@@ -32,6 +32,7 @@ class PasteHotkey : NativeWindow
     readonly MenuItem pause;
     readonly System.Windows.Forms.Timer updates; // For the daily check
     bool registered;
+    bool taken; // Another program has reserved Ctrl+V.
     bool busy;
 
     internal static int Run()
@@ -159,7 +160,7 @@ class PasteHotkey : NativeWindow
     {
         status.Problem = problem == "" ? "" : DateTime.Now.ToString("t") + "  " + problem;
         status.Publish();
-        icon.Text = Program.NameAndVersion + (problem == "" ? "" : "\nFile not converted, see Settings > App"); // Up to 63 characters
+        icon.Text = Program.NameAndVersion + (problem == "" ? "" : "\nProblem, see Settings > App"); // Up to 63 characters
     }
 
     // In a separate process, so that this one stays small.
@@ -251,6 +252,11 @@ class PasteHotkey : NativeWindow
         {
             const uint Control = 0x2, NoRepeat = 0x4000;
             registered = RegisterHotKey(Handle, HotkeyId, Control | NoRepeat, (uint)Keys.V);
+            if (registered == taken) // Has changed
+            {
+                taken = !registered;
+                ShowProblem(taken ? "Ctrl+V does not work in Explorer, because another program has reserved it. Paste as file in the menu still works." : "");
+            }
         }
         else if (!wanted && registered)
         {
@@ -336,6 +342,13 @@ class PasteHotkey : NativeWindow
     static bool Has(string format)
     {
         return ClipboardFormat.IsAvailable(format);
+    }
+
+    // The view of the file list that has the keyboard focus, or null.
+    internal static dynamic FocusedView()
+    {
+        IntPtr window = FocusedViewWindow();
+        return window == IntPtr.Zero ? null : FindView(window);
     }
 
     // The window of the file list that has the keyboard focus, or zero if something else has it.

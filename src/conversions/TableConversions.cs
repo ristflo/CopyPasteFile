@@ -100,7 +100,7 @@ class CellsToCsvFile : ClipboardToFile
         {
             return null;
         }
-        string html = HtmlReader.Fragment(ClipboardFormat.ReadBytes(HtmlClipboard.FormatName));
+        string html = HtmlReader.Fragment(ClipboardFormat.Read(HtmlClipboard.FormatName));
         // Only if the table is what was copied, not a layout table around a picture or a few lines of text.
         return html == null || html.IndexOf("<table", StringComparison.OrdinalIgnoreCase) < 0 || !HtmlReader.FirstTableIsMain(html)
             ? null : HtmlReader.FirstTable(html);

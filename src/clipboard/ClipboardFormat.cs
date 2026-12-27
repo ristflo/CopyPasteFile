@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Forms;
 
 // Access to the clipboard by the names of its formats.
 static class ClipboardFormat
@@ -27,23 +26,15 @@ static class ClipboardFormat
         return IsClipboardFormatAvailable(format);
     }
 
-    // Returns null if the format is missing or the program does not supply it.
+    // The bytes as the program supplied them, or null if the format is missing or the clipboard is in use.
+    // Not with Clipboard.GetData: it also accepts a serialized .NET object under any name and would run its code.
+    // The clipboard can come from another computer, for example over Remote Desktop.
     internal static byte[] Read(string name)
     {
-        if (name == null || !IsAvailable(name))
+        if (name == null)
         {
             return null;
         }
-        using (var stream = Clipboard.GetData(name) as MemoryStream)
-        {
-            return stream == null ? null : stream.ToArray();
-        }
-    }
-
-    // The bytes as the program supplied them. Windows Forms returns some formats, such as HTML and RTF,
-    // only as converted text. Returns null if the format is missing or the clipboard is in use.
-    internal static byte[] ReadBytes(string name)
-    {
         uint format = Id(name);
         if (!IsAvailable(format))
         {

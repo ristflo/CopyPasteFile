@@ -207,6 +207,14 @@ static class RegressionTests
             bomb += "<!ENTITY e" + i + " '" + string.Concat(Enumerable.Repeat("&e" + (i - 1) + ";", 10)) + "'>";
         }
         Check(!DrawingToSvgFile.IsSvg(Encoding.UTF8.GetBytes(doctype + bomb + "]>\n<svg id='&e9;'/>")), "limit expanding entities");
+        // SVG code from a web page has no namespaces, without which programs cannot open the file.
+        Func<string, string> code = delegate(string s) { byte[] d = DrawingToSvgFile.FromCode(s); return d == null ? null : Encoding.UTF8.GetString(d); };
+        const string space = " xmlns=\"http://www.w3.org/2000/svg\"", links = " xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
+        Check(code("<svg width='1'/>") == "<svg" + space + " width='1'/>", "add the SVG namespace");
+        Check(code("<!-- <svg> -->\n<?a <svg?>\r\n<svg><use xlink:href='#a'/></svg>") == "<!-- <svg> -->\n<?a <svg?>\r\n<svg" + space + links
+            + "><use xlink:href='#a'/></svg>", "add both namespaces to the right place");
+        string finished = "<?xml version='1.0'?><svg" + space + links + "><use xlink:href='#a'/></svg>";
+        Check(code(finished) == finished && code("<html/>") == null && code("text") == null, "complete SVG code stays as it is");
         string secret = Path.Combine(Folder, "secret.txt");
         File.WriteAllText(secret, "http://www.w3.org/2000/svg");
         Check(!DrawingToSvgFile.IsSvg(Encoding.UTF8.GetBytes("<!DOCTYPE x [<!ENTITY f SYSTEM '" + new Uri(secret).AbsoluteUri
@@ -258,6 +266,8 @@ static class RegressionTests
             byte[] flat = ImageFileToPicture.ToDib(image);
             Check(flat.Skip(40).Take(4).All(b => b == 255) && flat[44] == 127 && flat[47] == 255, "transparent areas become white");
         }
+        Pictures();
+        Components();
         var broken = new FakeFormat { Data = delegate { throw new InvalidDataException("Too many cells"); } };
         var empty = new FakeFormat { Data = delegate { return null; } };
         var good = new FakeFormat { Data = delegate { return new byte[] { 1 }; } };
@@ -641,6 +651,146 @@ static class RegressionTests
         return file;
     }
 
+    static void Pictures()
+    {
+        // Pictures with transparent areas are also offered as PNG.
+        var conversion = new ImageFileToPicture();
+        uint pngFormat = ClipboardFormat.Id("PNG");
+        string file = Path.Combine(Folder, "logo.png"), photo = Path.Combine(Folder, "photo.jpg");
+        byte[] jpeg;
+        using (var image = new Bitmap(3, 2))
+        {
+            image.SetPixel(0, 0, Color.FromArgb(128, 10, 20, 30));
+            image.SetPixel(2, 1, Color.Red);
+            image.Save(file, ImageFormat.Png);
+            jpeg = PictureToJpgFile.ToJpg(image);
+            File.WriteAllBytes(photo, jpeg);
+        }
+        Dictionary<uint, byte[]> formats = conversion.ReadFormats(file, 8);
+        Check(formats.Count == 2 && formats.Keys.First() == pngFormat && formats[8].SequenceEqual(conversion.Read(file)), "transparent picture as PNG and bitmap");
+        using (var copy = new Bitmap(new MemoryStream(formats[pngFormat])))
+        {
+            Check(copy.GetPixel(0, 0) == Color.FromArgb(128, 10, 20, 30) && copy.GetPixel(1, 0).A == 0 && copy.GetPixel(2, 1).ToArgb() == Color.Red.ToArgb(),
+                "the PNG keeps the transparency");
+        }
+        Check(conversion.ReadFormats(photo, 8).Count == 1, "only a bitmap without transparency");
+        File.Delete(file); // Not kept open
+        string reason;
+        File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+        var rules = new List<Rule> { new Rule { Conversion = conversion } };
+        Check(CopiedFile.ReadContents(file, rules, null, out reason).Count == 0 && reason.StartsWith("logo.png"), "damaged picture");
+        Check(CopiedFile.ReadContents(photo, rules, null, out reason).Keys.Single() == 8 && reason == "", "contents of a photo");
+
+        // A photo stored sideways, with the note in a TIFF tag
+        string tif = Path.Combine(Folder, "sideways.tif");
+        using (var image = new Bitmap(5, 2))
+        {
+            var note = (PropertyItem)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(PropertyItem));
+            note.Id = 0x112; note.Type = 3; note.Len = 2; note.Value = new byte[] { 6, 0 };
+            image.SetPropertyItem(note);
+            image.Save(tif, ImageFormat.Tiff);
+        }
+        Dictionary<uint, byte[]> turned = conversion.ReadFormats(tif, 8);
+        Check(BitConverter.ToInt32(turned[8], 4) == 2 && BitConverter.ToInt32(turned[8], 8) == 5, "sideways photo is turned");
+        using (var copy = new Bitmap(new MemoryStream(turned[pngFormat])))
+        {
+            Check(copy.Width == 2 && Array.IndexOf(copy.PropertyIdList, 0x112) < 0, "and not turned twice");
+        }
+
+        // Pictures as text
+        string base64 = Convert.ToBase64String(jpeg);
+        Check(DataAddress.Read(" data:image/jpeg;base64," + base64 + "\r\n").SequenceEqual(jpeg), "data address");
+        Check(DataAddress.Read("DATA:image/jpeg;charset=x;BASE64," + base64.Replace("+", "%2B").Replace("/", "%2F")).SequenceEqual(jpeg), "escaped data address");
+        foreach (string other in new[] { null, "", "text", "data:text/plain,abc", "data:image/png", "see data:image/png;base64,AAAA", "data:image/png;base64,A" })
+        {
+            Check(DataAddress.Read(other) == null && DataAddress.ReadSvg(other) == null, "not a picture as text: " + other);
+        }
+        const string svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+        Check(DataAddress.ReadSvg("data:image/svg+xml," + Uri.EscapeDataString(svg)) == svg && !DataAddress.IsPicture("data:image/svg+xml," + svg)
+            && DataAddress.ReadSvg("data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))) == svg, "drawing as text");
+        using (Image decoded = CopiedPicture.Decode(jpeg)) Check(decoded.Width == 3, "decode picture data");
+        using (Image decoded = CopiedPicture.Decode(File.ReadAllBytes(tif))) Check(decoded.Width == 2 && decoded.Height == 5, "sideways picture on the clipboard is turned");
+
+        // A drawing of 100 x 50 mm with a black left half
+        byte[] emf = Metafile(10000, 5000);
+        Check(DrawingToEmfFile.IsMetafile(emf), "test metafile");
+        using (Bitmap drawn = DrawingToEmfFile.Draw(emf))
+        {
+            Check(Math.Abs(drawn.Width - 1181) < 15 && Math.Abs(drawn.Height - 591) < 10 && Math.Abs(drawn.HorizontalResolution - 300) < 1, "size of a drawing: " + drawn.Size);
+            Check(drawn.GetPixel(drawn.Width / 4, drawn.Height / 2).R < 20 && drawn.GetPixel(drawn.Width * 3 / 4, drawn.Height / 2).R > 235, "contents of a drawing");
+        }
+        using (Bitmap large = DrawingToEmfFile.Draw(Metafile(300000, 300000)))
+        {
+            Check(large.Width * (long)large.Height <= 32100000 && large.Width > 5000, "large drawing is limited: " + large.Size);
+        }
+        Check(DrawingToEmfFile.Draw(null) == null && DrawingToEmfFile.Draw(new byte[100]) == null, "no drawing");
+    }
+
+    // The size is in hundredths of a millimeter.
+    static byte[] Metafile(int width, int height)
+    {
+        using (var stream = new MemoryStream())
+        using (var bitmap = new Bitmap(1, 1))
+        using (Graphics screen = Graphics.FromImage(bitmap))
+        {
+            IntPtr dc = screen.GetHdc();
+            using (var metafile = new Metafile(stream, dc, new RectangleF(0, 0, width, height), MetafileFrameUnit.GdiCompatible, EmfType.EmfOnly))
+            {
+                screen.ReleaseHdc(dc);
+                using (Graphics graphics = Graphics.FromImage(metafile))
+                {
+                    graphics.PageUnit = GraphicsUnit.Millimeter;
+                    graphics.FillRectangle(Brushes.Black, 0, 0, width / 200f, height / 100f);
+                }
+            }
+            return stream.ToArray();
+        }
+    }
+
+    static void Components()
+    {
+        const string start = "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\r\n<Archive name=\"Root\">\r\n  <chunks count=\"1\">\r\n    <chunk name=\"",
+            rest = "\">\r\n      <chunks><chunk name=\"Definition\"><items><item name=\"a\" type_name=\"gh_string\" type_code=\"10\">\u00e4 &lt;chunk name=\"Clipboard\"&gt;</item></items></chunk></chunks>\r\n    </chunk>\r\n  </chunks>\r\n</Archive>";
+        string copied = start + "Clipboard" + rest, file = start + "Definition" + rest;
+        Check(Grasshopper.IsCopied(copied) && !Grasshopper.IsCopied(file) && !Grasshopper.IsCopied("<chunk name=\"Clipboard\">") && !Grasshopper.IsCopied(null), "recognize copied components");
+        Check(Grasshopper.Rename(copied, "Clipboard", "Definition") == file && Grasshopper.Rename(file, "Definition", "Clipboard") == copied, "only the main node is renamed");
+        foreach (string wrong in new[] { null, "", "text", file, copied.Substring(0, copied.Length - 20), copied.Replace("Archive", "Other"), "<!DOCTYPE a []>" + copied })
+        {
+            Check(Grasshopper.Rename(wrong, "Clipboard", "Definition") == null, "not copied components");
+        }
+        string path = Path.Combine(Folder, "part.ghx");
+        File.WriteAllText(path, file);
+        var conversion = new GrasshopperFileToComponents();
+        Check(Encoding.Unicode.GetString(conversion.Read(path)) == copied + "\0", ".ghx file for Grasshopper");
+        File.WriteAllText(path, "<Archive/>");
+        Check(conversion.Read(path) == null, ".ghx file without a definition");
+
+        // With the library and an example of Rhino, if it is installed
+        string example = @"C:\Program Files\Rhino 8\Plug-ins\Grasshopper\Tutorials\01 Simple Input and Maths.gh";
+        if (!File.Exists(example))
+        {
+            return;
+        }
+        string text = Encoding.Unicode.GetString(conversion.Read(example)).TrimEnd('\0');
+        Check(Grasshopper.IsCopied(text) && !text.Contains("Thumbnail") && text.Contains("ObjectCount\" type_name=\"gh_int32\" type_code=\"3\">14<"), ".gh file for Grasshopper");
+        byte[] gh = Grasshopper.ToBinary(Grasshopper.Rename(text, "Clipboard", "Definition"));
+        Check(Grasshopper.Rename(Grasshopper.ToXml(gh), "Definition", "Clipboard") == text, "and back without a loss");
+        string damaged = Path.Combine(Folder, "damaged.gh"), reason;
+        var rules = new List<Rule> { new Rule { Conversion = conversion } };
+        foreach (byte[] data in new[] { gh.Take(gh.Length / 2).ToArray(), new byte[] { 1, 2, 3 }, new byte[5000] })
+        {
+            File.WriteAllBytes(damaged, data);
+            Check(CopiedFile.ReadContents(damaged, rules, null, out reason).Count == 0 && reason.StartsWith("damaged.gh"), "damaged .gh file");
+        }
+        // 30 MB of zeros
+        using (var output = File.Create(damaged))
+        using (var deflate = new System.IO.Compression.DeflateStream(output, System.IO.Compression.CompressionMode.Compress))
+        {
+            deflate.Write(new byte[30 << 20], 0, 30 << 20);
+        }
+        Check(conversion.Read(damaged) == null, ".gh file that expands too much");
+    }
+
     class FakeFormat : TextToTxtFile
     {
         internal Func<byte[]> Data;
@@ -656,7 +806,7 @@ static class RegressionTests
     static void FormatsFromFiles()
     {
         string[] extensions = ("png jpg jpeg bmp gif tif tiff webp heic heif avif jxr wdp ico 3dm blend stl mp4 m4v mov avi wmv mkv "
-            + "svg pdf csv tsv html htm md markdown rtf mml url txt json xml kicad_pcb kicad_mod").Split(' ');
+            + "svg pdf csv tsv html htm md markdown rtf mml url txt json xml kicad_pcb kicad_mod gh ghx").Split(' ');
         FileToClipboard[] conversions = Conversion.CreateAll().OfType<FileToClipboard>().ToArray();
         foreach (string extension in extensions)
         {
@@ -665,7 +815,10 @@ static class RegressionTests
                 .Select(delegate(FileToClipboard c) { return c is ModelFileToRhino ? 0 : c.Format(null); }).ToList();
             Check(formats.Distinct().Count() == formats.Count, "one conversion for each format of a ." + extension + " file");
         }
-        Check(new TextFileToText().Accepts("selection.kicad_pcb"), "a saved KiCad board can be pasted back");
+        var text = new TextFileToText();
+        Check(text.Accepts("selection.kicad_pcb"), "a saved KiCad board can be pasted back");
+        Check(text.Accepts(@"C:\repo\LICENSE") && text.Accepts(@"C:\repo\.gitignore") && text.Accepts("a.ICS") && !text.Accepts(@"C:\repo\folder"),
+            "text files without an extension");
     }
 
     static void Windows()

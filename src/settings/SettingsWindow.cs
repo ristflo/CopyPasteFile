@@ -440,7 +440,7 @@ class SettingsWindow : IConversionEditor
         SetText("backgroundStatus", starting ? "" : paused ? "Paused from its icon in the notification area. Resume it there."
             : running && !atSignIn ? "It doesn't start when you sign in. To change that, turn it off and on again."
             : !running && atSignIn ? "It was closed, and starts again when you sign in." : "");
-        SetText("lastProblem", current == null || current.Problem == "" ? "" : "Last copied file:  " + current.Problem);
+        SetText("lastProblem", current == null || current.Problem == "" ? "" : "Last problem:  " + current.Problem);
 
         bool fromFile = SelectedPage != null && SelectedPage.Kind == PageKind.CopyFromFile;
         SetText("backgroundWarning", !fromFile || starting ? "" : paused ? "The background program is paused, so these conversions do nothing now. Resume it from its icon in the notification area."

@@ -5,6 +5,7 @@
 // shows it as well.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 // The kind of content, by which the settings window groups the conversions, in this order.
@@ -19,11 +20,12 @@ abstract class Conversion
             new ImageFileToPicture(), new ModelFileToRhino(), new SvgFileToDrawing(), new PdfFileToArtwork(), new CsvFileToCells(),
             new CsvFileToTable(), new HtmlFileToFormattedText(), new MarkdownFileToFormattedText(), new RtfFileToText(),
             new MathFileToEquation(), new UrlFileToAddress(), new TextFileToText(), new FilePreviewToPicture(),
+            new GrasshopperFileToComponents(),
             new RhinoToModelFile(), new DrawingToSvgFile(), new DrawingToPdfFile(), new DrawingToDwgFile(), new CellsToCsvFile(),
             new CellsToTsvFile(), new CellsToXmlFile(), new CellsToTexFile(), new EquationToMmlFile(), new PictureToPngFile(),
             new PictureToJpgFile(), new PictureToTifFile(), new DrawingToEmfFile(), new FormattedTextToMdFile(),
             new FormattedTextToHtmlFile(), new FormattedTextToRtfFile(), new JsonToJsonFile(), new DiffToPatchFile(),
-            new BoardToKicadFile(), new AddressToUrlFile(), new TextToTxtFile()
+            new BoardToKicadFile(), new ComponentsToGhFile(), new ComponentsToGhxFile(), new AddressToUrlFile(), new TextToTxtFile()
         };
     }
 
@@ -53,6 +55,12 @@ abstract class FileToClipboard : Conversion
 
     // Returns null if the file cannot be used.
     internal abstract byte[] Read(string file);
+
+    // The data by its clipboard format, the best one first. Most conversions create only the given format.
+    internal virtual Dictionary<uint, byte[]> ReadFormats(string file, uint format)
+    {
+        return new Dictionary<uint, byte[]> { { format, Read(file) } };
+    }
 
     // The active program is always known.
     internal override bool CanPasteIn(ProgramEntry program)

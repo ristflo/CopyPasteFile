@@ -1,11 +1,14 @@
 // The conversions between image files and pictures on the clipboard.
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 class ImageFileToPicture : FileToClipboard
@@ -27,7 +30,7 @@ class ImageFileToPicture : FileToClipboard
 
     internal override string Reads { get { return "One picture file, such as PNG, JPEG, WebP, HEIC or an icon"; } }
     internal override string Creates { get { return "A picture"; } }
-    internal override string Limits { get { return "First image only, up to 256 MB and 64 megapixels. Transparent areas become white. Some formats need a Windows extension"; } }
+    internal override string Limits { get { return "First image only, up to 256 MB and 64 megapixels. Transparent areas become white in programs that do not read PNG. Some formats need a Windows extension"; } }
 
     internal override bool Accepts(string file)
     {
@@ -46,49 +49,70 @@ class ImageFileToPicture : FileToClipboard
 
     internal override byte[] Read(string file)
     {
-        if (NeedsDecoder(file))
+        using (Bitmap image = Load(file))
         {
-            int orientation;
-            byte[] data = ReadAll(file, MaxFileSize);
-            if (data == null || data.Length == 0)
-            {
-                return null;
-            }
-            using (Bitmap image = PictureDecoder.Read(data, out orientation, HasExtension(file, ".ico")))
-            {
-                Turn(image, orientation);
-                return ToDib(image);
-            }
-        }
-        using (var stream = OpenShared(file))
-        {
-            if (stream.Length > MaxFileSize)
-            {
-                return null;
-            }
-            using (var image = new Bitmap(stream))
-            {
-                if (!Fits(image.Width, image.Height))
-                {
-                    return null;
-                }
-                ApplyOrientation(image);
-                return ToDib(image);
-            }
+            return image == null ? null : ToDib(image);
         }
     }
 
+    // The plain bitmap has no transparency that programs agree on. If the picture has some, PNG is added, which
+    // Office and image editors read.
+    internal override Dictionary<uint, byte[]> ReadFormats(string file, uint format)
+    {
+        var formats = new Dictionary<uint, byte[]>();
+        using (Bitmap image = Load(file))
+        {
+            if (image != null)
+            {
+                bool transparent;
+                byte[] dib = ToDib(image, out transparent);
+                if (transparent)
+                {
+                    formats.Add(ClipboardFormat.Id("PNG"), PictureToPngFile.ToPng(image));
+                }
+                formats.Add(format, dib);
+            }
+        }
+        return formats;
+    }
+
+    // The upright picture, or null if it exceeds the limits.
+    static Bitmap Load(string file)
+    {
+        byte[] data = ReadAll(file, MaxFileSize);
+        if (data == null || data.Length == 0)
+        {
+            return null;
+        }
+        if (NeedsDecoder(file))
+        {
+            int orientation;
+            Bitmap decoded = PictureDecoder.Read(data, out orientation, HasExtension(file, ".ico"));
+            Turn(decoded, orientation);
+            return decoded;
+        }
+        var image = new Bitmap(new MemoryStream(data)); // The image needs the stream as long as it exists.
+        if (!Fits(image.Width, image.Height))
+        {
+            image.Dispose();
+            return null;
+        }
+        ApplyOrientation(image);
+        return image;
+    }
+
     // Cameras and phones often store photos sideways, with a note on how to turn them.
-    static void ApplyOrientation(Image image)
+    internal static void ApplyOrientation(Image image)
     {
         const int Orientation = 0x112;
         if (Array.IndexOf(image.PropertyIdList, Orientation) >= 0)
         {
             Turn(image, BitConverter.ToUInt16(image.GetPropertyItem(Orientation).Value, 0));
+            image.RemovePropertyItem(Orientation); // It must not be applied again.
         }
     }
 
-    static void Turn(Image image, int orientation)
+    internal static void Turn(Image image, int orientation)
     {
         RotateFlipType[] turns =
         {
@@ -107,6 +131,13 @@ class ImageFileToPicture : FileToClipboard
     // Transparent areas become white, because many programs ignore transparency here and would show them black.
     internal static byte[] ToDib(Bitmap image)
     {
+        bool transparent;
+        return ToDib(image, out transparent);
+    }
+
+    static byte[] ToDib(Bitmap image, out bool transparent)
+    {
+        transparent = false;
         const int HeaderSize = 40;
         int width = image.Width, height = image.Height, row = checked(width * 4);
         var dib = new byte[checked(HeaderSize + row * height)];
@@ -140,6 +171,7 @@ class ImageFileToPicture : FileToClipboard
             int alpha = dib[i + 3];
             if (alpha != 255)
             {
+                transparent = true;
                 for (int k = i; k < i + 3; k++)
                 {
                     dib[k] = (byte)((dib[k] * alpha + 255 * (255 - alpha) + 127) / 255);
@@ -161,7 +193,7 @@ class PictureToPngFile : ClipboardToFile
         get { return "Saves a copied picture, such as a screenshot, as a new file."; }
     }
 
-    internal override string Reads { get { return "A picture (PNG, DIB or bitmap)"; } }
+    internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
     internal override string Creates { get { return "\"Image <date> <time>.png\""; } }
     internal override string Limits { get { return "Transparency is kept only if the source provides PNG data"; } }
     internal override string FileName { get { return "Image"; } }
@@ -179,17 +211,18 @@ class PictureToPngFile : ClipboardToFile
         {
             return png;
         }
-        using (Image image = Clipboard.GetImage())
+        using (Image image = CopiedPicture.Read())
         {
-            if (image == null)
-            {
-                return null;
-            }
-            using (var output = new MemoryStream())
-            {
-                image.Save(output, ImageFormat.Png);
-                return output.ToArray();
-            }
+            return image == null ? null : ToPng(image);
+        }
+    }
+
+    internal static byte[] ToPng(Image image)
+    {
+        using (var output = new MemoryStream())
+        {
+            image.Save(output, ImageFormat.Png);
+            return output.ToArray();
         }
     }
 }
@@ -204,8 +237,8 @@ class PictureToJpgFile : ClipboardToFile
         get { return "Saves a copied picture as a smaller file. Best for photos; text and lines get slightly blurred."; }
     }
 
-    internal override string Reads { get { return "A picture (PNG, DIB or bitmap)"; } }
-    internal override string Creates { get { return "\"Image <date> <time>.jpg\" (quality 90 %)"; } }
+    internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
+    internal override string Creates { get { return "\"Image <date> <time>.jpg\" (quality 90 %, or the original JPEG data)"; } }
     internal override string Limits { get { return "Up to 64 megapixels. Transparent areas become white"; } }
     internal override string FileName { get { return "Image"; } }
     internal override string Extension { get { return ".jpg"; } }
@@ -218,11 +251,14 @@ class PictureToJpgFile : ClipboardToFile
 
     internal override byte[] Read()
     {
-        byte[] png = CopiedPicture.ReadPng();
-        using (var stream = png == null ? null : new MemoryStream(png))
-        using (Image image = stream == null ? Clipboard.GetImage() : Image.FromStream(stream))
+        return CopiedPicture.ReadJpeg() ?? Convert(CopiedPicture.Read());
+    }
+
+    static byte[] Convert(Image copied)
+    {
+        using (copied)
         {
-            return image == null ? null : ToJpg(image);
+            return copied == null ? null : ToJpg(copied);
         }
     }
 
@@ -266,7 +302,7 @@ class PictureToTifFile : ClipboardToFile
         get { return "Saves a copied picture without loss, for example a screenshot."; }
     }
 
-    internal override string Reads { get { return "A picture (PNG, DIB or bitmap)"; } }
+    internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
     internal override string Creates { get { return "\"Picture <date> <time>.tif\""; } }
     internal override string Limits { get { return "Up to 64 megapixels"; } }
     internal override string FileName { get { return "Picture"; } }
@@ -280,8 +316,7 @@ class PictureToTifFile : ClipboardToFile
 
     internal override byte[] Read()
     {
-        byte[] png = CopiedPicture.ReadPng();
-        using (Image image = png != null ? Image.FromStream(new MemoryStream(png)) : Clipboard.GetImage())
+        using (Image image = CopiedPicture.Read())
         {
             if (image == null || !ImageFileToPicture.Fits(image.Width, image.Height))
             {
@@ -296,21 +331,153 @@ class PictureToTifFile : ClipboardToFile
     }
 }
 
+// The picture on the clipboard, in the best form that the program offers.
 static class CopiedPicture
 {
+    // The names under which programs offer picture files. JFIF is the one of Office.
+    static readonly string[] Png = { "PNG", "image/png" }, Jpeg = { "image/jpeg", "image/jpg", "JFIF" },
+        Others = { "image/webp", "image/tiff", "image/bmp", "image/gif", "GIF" };
+
     internal static bool IsAvailable()
     {
+        return HasBitmap() || Png.Concat(Jpeg).Concat(Others).Any(ClipboardFormat.IsAvailable) || HasOnlyDrawing()
+            || DataAddress.IsPicture(CopiedText.Read());
+    }
+
+    static bool HasBitmap()
+    {
         const uint Bitmap = 2, Dib = 8, DibV5 = 17;
-        return ClipboardFormat.IsAvailable(Bitmap) || ClipboardFormat.IsAvailable(Dib)
-            || ClipboardFormat.IsAvailable(DibV5) || ClipboardFormat.IsAvailable("PNG");
+        return ClipboardFormat.IsAvailable(Bitmap) || ClipboardFormat.IsAvailable(Dib) || ClipboardFormat.IsAvailable(DibV5);
+    }
+
+    // Word also copies text as a drawing. Then the text is what was meant.
+    static bool HasOnlyDrawing()
+    {
+        return ClipboardFormat.IsAvailable(DrawingToEmfFile.EnhancedMetafile) && !ClipboardFormat.IsAvailable(ClipboardFormat.UnicodeText);
     }
 
     // Browsers and many image editors also offer the original PNG data. It is preferred, because the plain
     // bitmap format loses transparency. Returns null if there is none.
     internal static byte[] ReadPng()
     {
-        byte[] signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-        byte[] data = ClipboardFormat.Read("PNG");
-        return data != null && data.Take(signature.Length).SequenceEqual(signature) ? data : null;
+        return ReadFile(Png, IsPng);
+    }
+
+    // JPEG data can be saved without losing quality once more. Null if there is none, or PNG data, which is better.
+    internal static byte[] ReadJpeg()
+    {
+        return ReadPng() != null ? null : ReadFile(Jpeg, IsJpeg);
+    }
+
+    static byte[] ReadFile(string[] names, Predicate<byte[]> isValid)
+    {
+        byte[] data = names.Select<string, byte[]>(ClipboardFormat.Read).FirstOrDefault(delegate(byte[] d) { return isValid(d); });
+        if (data == null && !HasBitmap())
+        {
+            data = DataAddress.Read(CopiedText.Read());
+        }
+        return isValid(data) ? data : null;
+    }
+
+    // Returns null if there is none.
+    internal static Image Read()
+    {
+        byte[] file = ReadPng();
+        if (file == null && HasBitmap())
+        {
+            Image image = Clipboard.GetImage();
+            if (image != null)
+            {
+                return image;
+            }
+        }
+        foreach (string name in Jpeg.Concat(Others))
+        {
+            file = file ?? ClipboardFormat.Read(name);
+        }
+        file = file ?? DataAddress.Read(CopiedText.Read());
+        return file != null ? Decode(file) : HasOnlyDrawing() ? DrawingToEmfFile.Draw(new DrawingToEmfFile().Read()) : null;
+    }
+
+    // The upright picture
+    internal static Image Decode(byte[] file)
+    {
+        Image image;
+        try
+        {
+            image = Image.FromStream(new MemoryStream(file)); // The image needs the stream as long as it exists.
+        }
+        catch (ArgumentException)
+        {
+            int orientation;
+            image = PictureDecoder.Read(file, out orientation); // For example WebP
+            ImageFileToPicture.Turn(image, orientation);
+            return image;
+        }
+        ImageFileToPicture.ApplyOrientation(image);
+        return image;
+    }
+
+    static bool IsPng(byte[] data)
+    {
+        return StartsWith(data, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+    }
+
+    static bool IsJpeg(byte[] data)
+    {
+        return StartsWith(data, 0xFF, 0xD8, 0xFF);
+    }
+
+    static bool StartsWith(byte[] data, params byte[] signature)
+    {
+        return data != null && data.Take(signature.Length).SequenceEqual(signature);
+    }
+}
+
+// Web pages and style sheets can hold a small picture as text, such as data:image/png;base64,iVBORw0...
+static class DataAddress
+{
+    const string Svg = "image/svg+xml";
+
+    static Match Start(string text)
+    {
+        return Regex.Match(text ?? "", @"\A\s*data:(image/[a-z0-9.+-]+)((?:;[^,;]*)*),", RegexOptions.IgnoreCase);
+    }
+
+    internal static bool IsPicture(string text)
+    {
+        Match start = Start(text);
+        return start.Success && !start.Groups[1].Value.Equals(Svg, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The picture file, or null if the text is something else or damaged.
+    internal static byte[] Read(string text)
+    {
+        return IsPicture(text) ? Decode(text) : null;
+    }
+
+    // The code of an .svg file, or null.
+    internal static string ReadSvg(string text)
+    {
+        byte[] data = Start(text).Success && !IsPicture(text) ? Decode(text) : null;
+        return data == null ? null : TextFileToText.Decode(data);
+    }
+
+    static byte[] Decode(string text)
+    {
+        Match start = Start(text);
+        string data = Uri.UnescapeDataString(text.Substring(start.Length).Trim());
+        if (!start.Groups[2].Value.EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+        {
+            return Encoding.UTF8.GetBytes(data);
+        }
+        try
+        {
+            return System.Convert.FromBase64String(data);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 }

@@ -68,7 +68,7 @@ static class CopiedText
     // Data of a registered format, without the zeros that some programs add at the end. Returns null if it is missing.
     internal static byte[] ReadFormat(string name)
     {
-        byte[] data = ClipboardFormat.ReadBytes(name);
+        byte[] data = ClipboardFormat.Read(name);
         return data == null ? null : DrawingToSvgFile.TrimPadding(data);
     }
 }
