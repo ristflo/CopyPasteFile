@@ -123,7 +123,7 @@ class TextToTxtFile : ClipboardToFile
 
     internal override string Name { get { return "Text to .txt file"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {

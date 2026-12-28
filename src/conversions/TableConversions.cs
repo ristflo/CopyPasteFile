@@ -107,7 +107,7 @@ class CellsToCsvFile : ClipboardToFile
 
     internal override string Name { get { return "Cells to .csv file"; } }
     internal override ContentKind Kind { get { return ContentKind.Tables; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {

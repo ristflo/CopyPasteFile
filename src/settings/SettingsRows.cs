@@ -202,11 +202,6 @@ class ConversionRow : SettingsRow
         get { return Rule == null ? "" : editor.Summarize(ToFile ? Rule.From : Rule.To); }
     }
 
-    public Visibility MenuOnlyVisibility
-    {
-        get { return ToFile && ((ClipboardToFile)Rule.Conversion).MenuOnly ? Visibility.Visible : Visibility.Collapsed; }
-    }
-
     // Hidden keeps the space, so that the rows of both pages line up.
     public Visibility OrderVisibility { get { return ToFile ? Visibility.Visible : Visibility.Hidden; } }
 

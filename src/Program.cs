@@ -26,7 +26,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
 // Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
 // that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.12.1")]
+[assembly: AssemblyVersion("1.13.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program

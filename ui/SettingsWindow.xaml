@@ -54,9 +54,6 @@
                     <TextBlock x:Name="summary" DockPanel.Dock="Right" Text="{Binding Summary}" ToolTip="{Binding FullSummary}"
                                Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                MaxWidth="240" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock DockPanel.Dock="Right" Text="menu only" Style="{StaticResource Hint}" FontSize="11" Margin="8,0,0,0"
-                               VerticalAlignment="Center" Visibility="{Binding MenuOnlyVisibility}"
-                               ToolTip="Offered by Paste as file in the menu, not by Ctrl+V, because the clipboard holds text, too."/>
                     <TextBlock x:Name="name" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </DockPanel>
             </Grid>

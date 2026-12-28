@@ -1036,7 +1036,7 @@ class SettingsWindow : IConversionEditor
             var parts = new NameParts
             {
                 Type = conversion.FileName, Program = program == null ? "Word" : program.Name, Folder = "Documents",
-                Text = conversion.MenuOnly ? "Notes on the plan" : "" // Without text on the clipboard, there is none.
+                Text = conversion.WithText ? "Notes on the plan" : "" // Without text on the clipboard, there is none.
             };
             example.Text = "Example: " + FileNames.Fill(draft.NameTemplate.Trim(), parts, new HashSet<string>(),
                 FileNames.Extensions(new List<ClipboardToFile> { conversion }))

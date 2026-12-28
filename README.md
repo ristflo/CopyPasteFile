@@ -7,8 +7,8 @@ CopyPasteFile adds **Paste as file** to the menu you get when you right-click a 
 | Objects in Rhino 8 or 9 | .3dm, .svg, .pdf, .dwg, .png or .jpg |
 | Components in Grasshopper | .gh, .ghx |
 | Artwork in Illustrator | .svg, .pdf, .png or .jpg |
-| Cells in Excel | .csv, .tsv, .md, .png, .jpg or .txt; also .xml with formulas and .tex |
-| Text in a browser, Word, Outlook or OneNote | .md, .html, .rtf (Word and Outlook) or .txt; also as .csv if it is mainly a table |
+| Cells in Excel | .csv, .tsv, .png, .jpg, .txt or .md; also .xml with formulas and .tex |
+| Text in a browser, Word, Outlook or OneNote | .txt, .md, .html or .rtf (Word and Outlook); also as .csv if it is mainly a table |
 | Equation in Word, PowerPoint or OneNote | .mml |
 | Image, also as text such as `data:image/png;base64,…` | .png or .jpg; also .tif |
 | Chart or shape in Office or Visio | .png or .jpg; also .emf |
@@ -74,7 +74,7 @@ If the copied data can be saved in several formats, the file is first saved in t
 - Click its button. The name typed so far is kept, and you can go on typing.
 - Type its extension at the end of the name, for example `plan.svg`, and press Enter.
 
-The file is then replaced by one with the right contents, not just renamed. The popup disappears when you finish the name. The order of the conversions in the settings decides which format comes first.
+The file is then replaced by one with the right contents, not just renamed. The popup disappears when you finish the name. The order of the conversions in the settings decides which format comes first. At first, text is saved as .txt, except for special kinds such as tables, JSON or a web address.
 
 Finish choosing before copying something else. If the clipboard changes between choices or the saved file has been edited, the program keeps the existing contents. On file systems where Windows cannot provide a file identifier, only the first format is saved.
 
@@ -99,7 +99,7 @@ A part that is not known, such as the text of a copied picture, is left out toge
 
 The background program also pastes with Ctrl+V in Explorer and on the desktop. Turn it on when you install, or on the page **App** of the settings.
 
-The program takes over Ctrl+V only while Explorer or the desktop is active and the clipboard holds something it can save, but no text or files. Copying files and pasting text into a rename box work as usual. For text, and for programs that copy text as well, such as Excel, use the menu entry instead.
+The program takes over Ctrl+V only while Explorer or the desktop is active and the clipboard holds something it can save, but no files. If it holds text, as after copying in Word, Excel or a browser, the list of files must also have the keyboard focus: click a file or an empty area first. Copying files, and pasting text into a rename box, the address bar or the search box, work as usual.
 
 ### Paste files into other programs
 
@@ -139,7 +139,7 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
 
 - **Paste to file** lists the conversions that save the clipboard as a file, **Copy from file** those that paste the contents of a copied file into a program. Turn each one on or off with its check box. Select a conversion to see below the list what it does, its limits and its programs; **Change…** chooses those.
   - **File name** on **Paste to file** is how all new files are named; see [Names of new files](#names-of-new-files).
-  - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. Escape cancels the dragging. **menu only** marks the formats that Ctrl+V does not save.
+  - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. Escape cancels the dragging.
   - **Copy from file** is grouped by the kind of content. Its order makes no difference.
 - **A page for each program** shows the conversions that are ticked or usual for it: which save something copied in it, and which paste a file into it. Explorer's page starts with the files saved and copied there. Conversions chosen for **Every program** are named below and changed on that page. Everything else is under **More conversions**. A conversion that is ticked but off has a link to turn it on, for all its programs.
 - **Executables**, on the page of a program, lists the program files the name stands for. Each can be turned on or off:
@@ -217,6 +217,7 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | .mml | An equation copied in Word, PowerPoint or OneNote |
 | .png, .jpg | A picture copied in any program, a picture as text (`data:image/…`), or a drawing if the program copies neither a picture nor text |
 | .tif ¹ | A picture copied in any program |
+| .txt | Any text |
 | .md | Formatted text copied in a browser, Word, Outlook, OneNote or Excel |
 | .html | Formatted text copied in a browser, Word, Outlook or OneNote |
 | .rtf | Formatted text copied in Word or Outlook |
@@ -224,7 +225,6 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | .patch | Text that starts like the output of `git diff` |
 | .kicad_pcb | A board copied in KiCad |
 | .url | Text that is one http or https address |
-| .txt | Any text (only with the menu entry, not with Ctrl+V) |
 
 ¹ Off at first. Turn it on in the settings.
 
@@ -284,9 +284,9 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 | Problem | What to do |
 |---|---|
 | **Paste as file** is missing | In Windows 11, look under **Show more options**. The entry exists only if CopyPasteFile is installed. |
-| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If the clipboard also holds text, as from Excel, use the menu entry. If another program has reserved Ctrl+V, the page App says so. |
+| Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If you copied text or cells, click a file or an empty area in the folder first. If another program has reserved Ctrl+V, the page App says so. |
 | A copied file is not pasted into a program | The page App names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
-| Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. If it copies SVG code as text, use the menu entry instead of Ctrl+V. |
+| Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. |
 | The settings report a mistake in `conversions.ini` | Correct the line it names, or save in the settings to replace the file. |
 | An update failed | The page App says why. The previous version goes on working. Try again, or download the new version from the release page, start it and choose **Install**. If the message names a `CopyPasteFile.exe.old`, that is the previous version; see the next row. |
 | CopyPasteFile doesn't start after an update | Rename `CopyPasteFile.exe.old` back to `CopyPasteFile.exe`, if it is still there, or install the release again. |

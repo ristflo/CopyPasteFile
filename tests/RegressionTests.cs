@@ -57,6 +57,9 @@ static class RegressionTests
         Settings defaults = Settings.Defaults();
         Check(defaults.Problems().Count == 0 && defaults.Rules.Count == Conversion.CreateAll().Length, "default coverage");
         Check(Settings.Parse(defaults.ToText()).ToText() == defaults.ToText(), "settings round trip");
+        Converter<string, int> position = extension => defaults.Rules.FindIndex(r => r.Conversion is ClipboardToFile && ((ClipboardToFile)r.Conversion).Extension == extension);
+        Check(new[] { ".md", ".html", ".rtf" }.All(e => position(".txt") < position(e))
+            && new[] { ".csv", ".mml", ".png", ".json", ".patch", ".kicad_pcb", ".gh", ".url" }.All(e => position(".txt") > position(e)), "text is saved as .txt, except for special kinds");
         string partial = "[Programs]\nExplorer = other.exe\nWriter = winword.exe\n"
             + "[Text file to text]\nfrom = Writer, writer\nto = Writer, Writer";
         Settings migrated = Settings.Parse(partial);

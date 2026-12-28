@@ -1,7 +1,7 @@
 // The conversions from copied tables, formatted text, equations and special kinds of text to files.
 //
-// Copied text is usually meant for a rename box, so Ctrl+V leaves it alone. These conversions are used
-// with "Paste as file" in the menu, and as further formats beside the file name.
+// Copied text can also be meant for a rename box, so Ctrl+V saves it only while the list of files has the
+// keyboard focus; see PasteHotkey.cs.
 
 using System;
 using System.Collections.Generic;
@@ -71,7 +71,7 @@ class CellsToTsvFile : ClipboardToFile
 {
     internal override string Name { get { return "Cells to .tsv file"; } }
     internal override ContentKind Kind { get { return ContentKind.Tables; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -103,7 +103,7 @@ class CellsToXmlFile : ClipboardToFile
 
     internal override string Name { get { return "Cells to .xml spreadsheet"; } }
     internal override ContentKind Kind { get { return ContentKind.Tables; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -166,7 +166,7 @@ class CellsToTexFile : ClipboardToFile
 {
     internal override string Name { get { return "Cells to .tex table"; } }
     internal override ContentKind Kind { get { return ContentKind.Tables; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -233,7 +233,7 @@ class FormattedTextToMdFile : ClipboardToFile
 {
     internal override string Name { get { return "Formatted text to .md file"; } }
     internal override ContentKind Kind { get { return ContentKind.FormattedText; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -293,7 +293,7 @@ class EquationToMmlFile : ClipboardToFile
 
     internal override string Name { get { return "Equation to .mml file"; } }
     internal override ContentKind Kind { get { return ContentKind.Equations; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -329,7 +329,7 @@ class FormattedTextToHtmlFile : ClipboardToFile
 {
     internal override string Name { get { return "Formatted text to .html file"; } }
     internal override ContentKind Kind { get { return ContentKind.FormattedText; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -456,7 +456,7 @@ class FormattedTextToRtfFile : ClipboardToFile
 {
     internal override string Name { get { return "Formatted text to .rtf file"; } }
     internal override ContentKind Kind { get { return ContentKind.FormattedText; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -485,7 +485,7 @@ class JsonToJsonFile : ClipboardToFile
 {
     internal override string Name { get { return "JSON to .json file"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -683,7 +683,7 @@ class DiffToPatchFile : ClipboardToFile
 {
     internal override string Name { get { return "Code changes to .patch file"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -718,7 +718,7 @@ class BoardToKicadFile : ClipboardToFile
 {
     internal override string Name { get { return "KiCad board to .kicad_pcb file"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -747,7 +747,7 @@ class AddressToUrlFile : ClipboardToFile
 {
     internal override string Name { get { return "Web address to .url file"; } }
     internal override ContentKind Kind { get { return ContentKind.Text; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {

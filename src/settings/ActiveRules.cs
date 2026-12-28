@@ -43,17 +43,28 @@ static class ActiveRules
         RunningApp source = RunningApp.OfClipboard();
         foreach (Rule rule in rules)
         {
-            var conversion = rule.Conversion as ClipboardToFile;
-            if (conversion != null && RunningApp.IsIn(rule.From, source)
-                && rule.To.Exists(delegate(ProgramEntry program)
-                {
-                    return program.Executables.Exists(delegate(Executable e) { return e.Enabled && e.IsExplorer; });
-                }) && IsAvailable(conversion))
+            if (SavesFrom(rule, source) && IsAvailable((ClipboardToFile)rule.Conversion))
             {
-                result.Add(conversion);
+                result.Add((ClipboardToFile)rule.Conversion);
             }
         }
         return result;
+    }
+
+    // Whether any conversion is meant for the program that has copied something, without looking at the clipboard's data.
+    internal static bool MaySaveFile()
+    {
+        RunningApp source = RunningApp.OfClipboard();
+        return rules.Exists(delegate(Rule rule) { return SavesFrom(rule, source); });
+    }
+
+    static bool SavesFrom(Rule rule, RunningApp source)
+    {
+        return rule.Conversion is ClipboardToFile && RunningApp.IsIn(rule.From, source)
+            && rule.To.Exists(delegate(ProgramEntry program)
+            {
+                return program.Executables.Exists(delegate(Executable e) { return e.Enabled && e.IsExplorer; });
+            });
     }
 
     // One that cannot be checked, for example because another program uses the clipboard, must not stop the others.

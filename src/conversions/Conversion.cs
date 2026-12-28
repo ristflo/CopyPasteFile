@@ -138,8 +138,8 @@ abstract class ClipboardToFile : Conversion
     internal abstract string FileName { get; }
     internal abstract string Extension { get; }
 
-    // True if the clipboard also holds text, so that only the menu entry offers it, not Ctrl+V.
-    internal virtual bool MenuOnly { get { return false; } }
+    // True if the clipboard also holds text, which can become part of the file's name.
+    internal virtual bool WithText { get { return false; } }
 
     // Another extension that can be typed for the same format, or null.
     internal virtual string OtherExtension { get { return null; } }

@@ -199,7 +199,7 @@ class ComponentsToGhFile : ClipboardToFile
 {
     internal override string Name { get { return "Grasshopper components to .gh file"; } }
     internal override ContentKind Kind { get { return ContentKind.Drawings; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {
@@ -229,7 +229,7 @@ class ComponentsToGhxFile : ClipboardToFile
 {
     internal override string Name { get { return "Grasshopper components to .ghx file"; } }
     internal override ContentKind Kind { get { return ContentKind.Drawings; } }
-    internal override bool MenuOnly { get { return true; } }
+    internal override bool WithText { get { return true; } }
 
     internal override string Description
     {

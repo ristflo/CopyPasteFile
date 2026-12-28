@@ -2,8 +2,10 @@
 // clipboard as a file, if there is a conversion for it; see Conversion.cs.
 //
 // Ctrl+V is registered as a hotkey only while an Explorer window or the desktop is active and the
-// clipboard holds something that Explorer cannot paste itself. At all other times this program does
-// not see the key. It is woken by window switches and clipboard changes, and once an hour to see whether the
+// clipboard holds something that Explorer cannot paste itself. If that is or includes text, the list of files must
+// also have the keyboard focus, because the text may be meant for a rename box, the address bar or the search box.
+// At all other times this program does not see the key. It is woken by window switches and clipboard changes, by
+// focus changes in Explorer while there is text on the clipboard, and once an hour to see whether the
 // daily check for updates is due. It does not poll, except for a short time after pasting something that can be saved in several formats; see FormatChoice.cs.
 // For other programs, it makes the contents of a copied file available; see CopiedFile.cs.
 // Its icon in the notification area opens the settings and offers to pause it or to exit.
@@ -24,11 +26,13 @@ class PasteHotkey : NativeWindow
 {
     const int HotkeyId = 1;
 
-    readonly WinEventProc onForeground; // Kept in a field so that it is not garbage collected.
+    readonly WinEventProc onForeground, onFocus; // Kept in fields so that they are not garbage collected.
     readonly NotifyIcon icon;
     readonly CopiedFile copiedFile;
     readonly BackgroundStatus status;
     readonly IntPtr foregroundHook;
+    IntPtr focusHook;
+    uint focusProcess; // Whose focus changes are followed, or zero
     readonly MenuItem pause;
     readonly System.Windows.Forms.Timer updates; // For the daily check
     readonly System.Windows.Forms.Timer keyReleased; // Takes over Ctrl+V once V is no longer held down
@@ -100,6 +104,7 @@ class PasteHotkey : NativeWindow
         {
             Update(Program.GetForegroundWindow());
         };
+        onFocus = delegate(IntPtr hook, uint e, IntPtr window, int o, int c, uint t, uint time) { FocusChanged(); };
         const uint Foreground = 3; // EVENT_SYSTEM_FOREGROUND
         foregroundHook = SetWinEventHook(Foreground, Foreground, IntPtr.Zero, onForeground, 0, 0, 0);
         if (foregroundHook == IntPtr.Zero || !AddClipboardFormatListener(Handle))
@@ -213,6 +218,7 @@ class PasteHotkey : NativeWindow
         status.Dispose();
         SystemEvents.UserPreferenceChanged -= PreferencesChanged;
         UnhookWinEvent(foregroundHook);
+        FollowFocus(0);
         RemoveClipboardFormatListener(Handle);
         Release();
         Icon image = icon.Icon;
@@ -258,7 +264,30 @@ class PasteHotkey : NativeWindow
     void Update(IntPtr activeWindow)
     {
         ReloadSettings();
-        bool wanted = !pause.Checked && !busy && IsExplorer(activeWindow) && ClipboardNeedsUs();
+        UpdateHotkey(activeWindow);
+        copiedFile.Cancel();
+        if (!pause.Checked)
+        {
+            try
+            {
+                copiedFile.Update(activeWindow, Handle);
+            }
+            catch (Exception)
+            {
+                // The clipboard may be busy or contain an invalid file name.
+            }
+        }
+    }
+
+    void UpdateHotkey(IntPtr activeWindow)
+    {
+        bool possible = !pause.Checked && IsExplorer(activeWindow) && !HasFiles(), text = possible && HasText();
+        uint process = 0;
+        if (text) GetWindowThreadProcessId(activeWindow, out process);
+        FollowFocus(process); // Before looking at the focus, so that no change is missed.
+        // Whether a text can be saved is only known after reading it, which can take long. So that waits for the key.
+        bool wanted = possible && !busy
+            && (text ? FocusedViewWindow() != IntPtr.Zero && ActiveRules.MaySaveFile() : ActiveRules.ToFile().Count > 0);
         if (wanted && !registered && GetAsyncKeyState(Keys.V) < 0)
         {
             keyReleased.Start(); // Otherwise the key that is still held down could paste again.
@@ -277,17 +306,26 @@ class PasteHotkey : NativeWindow
         {
             Release();
         }
-        copiedFile.Cancel();
-        if (!pause.Checked)
+    }
+
+    void FollowFocus(uint process)
+    {
+        if (process == focusProcess)
         {
-            try
-            {
-                copiedFile.Update(activeWindow, Handle);
-            }
-            catch (Exception)
-            {
-                // The clipboard may be busy or contain an invalid file name.
-            }
+            return;
+        }
+        if (focusHook != IntPtr.Zero) UnhookWinEvent(focusHook);
+        const uint Focus = 0x8005; // EVENT_OBJECT_FOCUS
+        focusHook = process == 0 ? IntPtr.Zero : SetWinEventHook(Focus, Focus, IntPtr.Zero, onFocus, process, 0, 0);
+        focusProcess = focusHook == IntPtr.Zero ? 0 : process;
+    }
+
+    // Also called for each file that is selected with the keyboard, so it does nothing if nothing has to change.
+    void FocusChanged()
+    {
+        if (registered != (FocusedViewWindow() != IntPtr.Zero))
+        {
+            UpdateHotkey(Program.GetForegroundWindow());
         }
     }
 
@@ -299,9 +337,20 @@ class PasteHotkey : NativeWindow
 
     void Paste()
     {
-        if (busy || !registered || pause.Checked || !ClipboardNeedsUs())
+        if (busy || !registered || pause.Checked || HasFiles())
         {
             return; // Ignore reentrant or stale hotkey messages.
+        }
+        if (HasText() && FocusedViewWindow() == IntPtr.Zero)
+        {
+            // The focus has just moved, for example to a rename box, which gets the key instead.
+            Release();
+            PressAgain();
+            return;
+        }
+        if (ActiveRules.ToFile().Count == 0)
+        {
+            return;
         }
         busy = true;
         Release(); // Saving can take a while, and Ctrl+V has to work in other programs meanwhile.
@@ -346,14 +395,28 @@ class PasteHotkey : NativeWindow
         return name == "CabinetWClass" || name == "Progman" || name == "WorkerW";
     }
 
-    // True if there is something to save, but no text (which may be meant for a rename box) and no
-    // files (which Explorer pastes itself). Only looks at the available formats, not at the data.
-    static bool ClipboardNeedsUs()
+    // These only look at the available formats, not at the data. Explorer pastes files itself.
+    static bool HasFiles()
     {
-        const uint Text = 1, UnicodeText = 13, Files = 15;
-        return !Has(Text) && !Has(UnicodeText) && !Has(Files)
-            && !Has("Shell IDList Array") && !Has("FileGroupDescriptorW") && !Has("FileGroupDescriptor")
-            && ActiveRules.ToFile().Count > 0;
+        const uint Files = 15;
+        return Has(Files) || Has("Shell IDList Array") || Has("FileGroupDescriptorW") || Has("FileGroupDescriptor");
+    }
+
+    static bool HasText()
+    {
+        const uint Text = 1, UnicodeText = 13;
+        return Has(Text) || Has(UnicodeText);
+    }
+
+    // Only while Ctrl is still held down; otherwise it would type a letter.
+    static void PressAgain()
+    {
+        const uint Up = 2;
+        if (GetAsyncKeyState(Keys.ControlKey) < 0)
+        {
+            keybd_event((byte)Keys.V, 0, 0, UIntPtr.Zero);
+            keybd_event((byte)Keys.V, 0, Up, UIntPtr.Zero);
+        }
     }
 
     static bool Has(uint format)
@@ -515,6 +578,9 @@ class PasteHotkey : NativeWindow
     // Negative while the key is held down
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(Keys key);
+
+    [DllImport("user32.dll")]
+    static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetClassName(IntPtr window, StringBuilder name, int size);
