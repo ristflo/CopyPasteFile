@@ -60,14 +60,80 @@ static class Updater
         }
     }
 
+    // Held while the installed files are replaced or removed, so that this never happens twice at the same time.
+    internal static IDisposable Exclusive()
+    {
+        var one = new Mutex(false, @"Local\CopyPasteFile.Files");
+        try
+        {
+            if (one.WaitOne(10000)) return new FileLock(one);
+        }
+        catch (AbandonedMutexException)
+        {
+            return new FileLock(one);
+        }
+        one.Dispose();
+        throw new IOException("Another update, installation or removal is running.");
+    }
+
+    sealed class FileLock : IDisposable
+    {
+        readonly Mutex one;
+
+        internal FileLock(Mutex one)
+        {
+            this.one = one;
+        }
+
+        public void Dispose()
+        {
+            one.ReleaseMutex();
+            one.Dispose();
+        }
+    }
+
+    // False if this program was replaced or removed since it started.
+    internal static bool IsCurrent(string exe, Version version)
+    {
+        try
+        {
+            ReleaseSource.CheckProgram(exe, version);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UpdateException)
+        {
+            return false;
+        }
+    }
+
     // The new program takes over once this process has ended. Returns false if the background program is busy.
     internal static bool Install(string prepared, bool openSettings)
     {
+        Thread thread = Thread.CurrentThread;
+        bool canEnd = thread.IsBackground;
+        thread.IsBackground = false; // From here on, closing the window must not stop it halfway.
+        try
+        {
+            using (Exclusive()) return Replace(prepared, openSettings);
+        }
+        finally
+        {
+            thread.IsBackground = canEnd;
+        }
+    }
+
+    static bool Replace(string prepared, bool openSettings)
+    {
+        if (!IsCurrent(Program.ExePath, Program.Version)) throw new UpdateException("CopyPasteFile was updated or removed in the meantime.");
         bool background = BackgroundProgram.RunsFrom(Program.ExePath);
         if (background && !BackgroundProgram.Stop()) return false;
         try
         {
-            UpdateSwap.Apply(Program.ExePath, prepared, Installation.ForCurrentUser().IsInstalled(Program.ExePath));
+            UpdateSwap.Apply(Program.ExePath, prepared);
             try
             {
                 Start(Program.ExePath, "/after-update " + Process.GetCurrentProcess().Id + (background ? " hotkey" : "") + (openSettings ? " settings" : ""));
@@ -83,13 +149,14 @@ static class Updater
             if (background) BackgroundProgram.Start();
             throw;
         }
+        UpdateSwap.PublishDocuments(Path.GetDirectoryName(Program.ExePath), prepared, Installation.ForCurrentUser().IsInstalled(Program.ExePath));
         return true;
     }
 
     // The first start of a new version: /after-update <process> [hotkey] [settings]
     internal static int Finish(string[] args)
     {
-        WaitForExit(args[1]);
+        if (args.Length > 1) WaitForExit(args[1]);
         UpdateSwap.CleanUp(Program.ExePath);
         Installation installation = Installation.ForCurrentUser();
         if (installation.IsInstalled(Program.ExePath))
@@ -107,9 +174,11 @@ static class Updater
     // Waits until the program that started this one has ended.
     internal static void WaitForExit(string processId)
     {
+        int id;
+        if (!int.TryParse(processId, out id)) return;
         try
         {
-            using (Process old = Process.GetProcessById(int.Parse(processId))) old.WaitForExit(15000);
+            using (Process old = Process.GetProcessById(id)) old.WaitForExit(15000);
         }
         catch (ArgumentException) { } // It has ended already.
     }
@@ -121,7 +190,7 @@ static class Updater
         using (new Mutex(true, @"Local\CopyPasteFile.Update", out first))
         {
             // The settings window shows new versions itself.
-            if (!first || SettingsWindow.IsOpen) return 0;
+            if (!first || SettingsWindow.IsOpen || !ProgramState.Load(ProgramState.Folder).CheckForUpdates) return 0;
             Release release;
             try
             {
@@ -138,7 +207,12 @@ static class Updater
             {
                 try
                 {
-                    InstallWhenIdle(new ReleaseSource().Prepare(release, ProgramState.Folder));
+                    InstallWhenIdle(new ReleaseSource().Prepare(release, ProgramState.Folder), delegate
+                    {
+                        // The choices can change while it waits.
+                        ProgramState now = ProgramState.Load(ProgramState.Folder);
+                        return now.InstallUpdates && now.SkippedVersion != release.DisplayVersion;
+                    });
                     return 0;
                 }
                 catch (Exception)
@@ -147,15 +221,22 @@ static class Updater
                 }
             }
             while (FullScreenAppRuns()) Thread.Sleep(30000);
+            if (!IsCurrent(Program.ExePath, Program.Version)) return 0;
             SettingsWindow.CreateApplication().Run(new UpdatePrompt(release, obstacle).Window);
             return 0;
         }
     }
 
-    // Waits for the settings, which would lose changes, and for a paste.
-    internal static void InstallWhenIdle(string prepared)
+    // Waits for the settings, which would lose changes, and for a paste. Gives up if it is not wanted any more, or if
+    // this program was updated from the settings in the meantime.
+    internal static void InstallWhenIdle(string prepared, Func<bool> isWanted)
     {
-        while (SettingsWindow.IsOpen || !Install(prepared, false)) Thread.Sleep(2000);
+        while (isWanted() && IsCurrent(Program.ExePath, Program.Version))
+        {
+            if (!SettingsWindow.IsOpen && Install(prepared, false)) return;
+            Thread.Sleep(2000);
+        }
+        UpdateSwap.CleanUpDownload(prepared);
     }
 
     internal static void Start(string exe, string arguments)
@@ -166,8 +247,15 @@ static class Updater
 
     internal static void OpenPage(string address)
     {
-        Process process = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
-        if (process != null) process.Dispose();
+        try
+        {
+            Process process = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            if (process != null) process.Dispose();
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            Program.Fail("The page " + address + " could not be opened.\n\n" + e.Message);
+        }
     }
 
     static bool FullScreenAppRuns()

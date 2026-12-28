@@ -8,28 +8,68 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 static class AppFiles
 {
-    internal const string Exe = "CopyPasteFile.exe", Readme = "README.md", License = "LICENSE.txt", UpdatesFolder = "updates";
+    internal const string Exe = "CopyPasteFile.exe", Readme = "README.md", License = "LICENSE.txt", UpdatesFolder = "updates",
+        DownloadedZip = "package.zip";
 
     internal static readonly string[] Package = { Exe, Readme, License };
-    internal static readonly string[] Data = { Settings.FileName, ProgramState.FileName };
 
-    // The documents of this program in the folder. Elsewhere than in the install folder, the README.md may be another's.
+    // The documents of this program in the folder. Elsewhere than in the install folder, each may be another program's.
     internal static List<string> Documents(string folder, bool installFolder)
     {
-        string readme = Path.Combine(folder, Readme);
-        bool ours = installFolder;
-        if (!ours && File.Exists(readme))
+        return new[] { Path.Combine(folder, Readme), Path.Combine(folder, License) }.Where(delegate(string file)
         {
-            using (var reader = new StreamReader(readme))
+            return File.Exists(file) && (installFolder || IsOurs(file));
+        }).ToList();
+    }
+
+    // Tells by the contents. A file that cannot be read counts as another program's.
+    static bool IsOurs(string file)
+    {
+        try
+        {
+            string text = File.ReadAllText(file);
+            switch (Path.GetFileName(file))
             {
-                ours = (reader.ReadLine() ?? "").Trim() == "# CopyPasteFile";
+                case Readme:
+                    return text.Split('\n')[0].Trim() == "# CopyPasteFile";
+                case License:
+                    return text.Contains("MIT License") && text.Contains(Program.Company);
+                default:
+                    return Settings.IsSettings(text);
             }
         }
-        return new[] { readme, Path.Combine(folder, License) }.Where(delegate(string file) { return ours && File.Exists(file); }).ToList();
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return false;
+    }
+
+    // The settings and the state in the folder. conversions.ini is a name that another program could use, too.
+    internal static List<string> DataIn(string folder, bool installFolder)
+    {
+        var files = new List<string> { Path.Combine(folder, ProgramState.FileName) };
+        string settings = Path.Combine(folder, Settings.FileName);
+        if (installFolder || IsOurs(settings))
+        {
+            files.Add(settings);
+        }
+        return files;
+    }
+
+    // A new folder for one download, so that two at the same time do not get in each other's way.
+    internal static string NewDownload(string dataFolder)
+    {
+        return Directory.CreateDirectory(Path.Combine(dataFolder, UpdatesFolder, "CopyPasteFile-" + Guid.NewGuid().ToString("N"))).FullName;
+    }
+
+    // The names given by NewDownload, and those of versions up to 1.12.0, which contain the version.
+    static bool IsDownload(string path)
+    {
+        return Regex.IsMatch(Path.GetFileName(path), @"^CopyPasteFile-([0-9a-f]{32}|\d+(\.\d+){1,3}(-win-portable\.zip)?)$");
     }
 
     // What an update leaves in the updates folder. Files first, then the folders that should be empty.
@@ -37,13 +77,15 @@ static class AppFiles
     {
         string updates = Path.Combine(dataFolder, UpdatesFolder);
         if (!Directory.Exists(updates)) return;
-        files.AddRange(Directory.GetFiles(updates, "CopyPasteFile-*-win-portable.zip"));
-        foreach (string folder in Directory.GetDirectories(updates, "CopyPasteFile-*"))
-        {
-            files.AddRange(Package.Select(delegate(string name) { return Path.Combine(folder, name); }).Where(File.Exists));
-            folders.Add(folder);
-        }
+        files.AddRange(Directory.GetFiles(updates, "CopyPasteFile-*-win-portable.zip").Where(IsDownload));
+        foreach (string folder in Directory.GetDirectories(updates, "CopyPasteFile-*").Where(IsDownload)) Download(folder, files, folders);
         folders.Add(updates);
+    }
+
+    internal static void Download(string folder, List<string> files, List<string> folders)
+    {
+        files.AddRange(Package.Concat(new[] { DownloadedZip }).Select(delegate(string name) { return Path.Combine(folder, name); }).Where(File.Exists));
+        folders.Add(folder);
     }
 }
 
@@ -99,16 +141,15 @@ class Installation
     }
 
     // Copies the program and, if there are none yet, its settings, and returns the installed program. A copy that is
-    // running there goes on; the caller restarts the background program.
+    // running there goes on; the caller restarts the background program. If something fails, the previous program is back.
     internal string Install(string exe)
     {
-        string from = Path.GetDirectoryName(exe);
+        string from = Path.GetDirectoryName(exe), old = InstalledExe + UpdateSwap.OldSuffix;
         Directory.CreateDirectory(Folder);
+        bool replaces = File.Exists(InstalledExe);
         // As new files, so that Windows does not treat them as downloads and ask before each start.
         using (StagedFile staged = Stage(exe))
         {
-            string old = InstalledExe + UpdateSwap.OldSuffix;
-            bool replaces = File.Exists(InstalledExe);
             if (replaces)
             {
                 File.Delete(old);
@@ -117,27 +158,53 @@ class Installation
             try
             {
                 File.Move(staged.FilePath, InstalledExe);
+                CopyData(from);
+                Register();
             }
             catch
             {
-                if (replaces) File.Move(old, InstalledExe);
+                if (replaces) UpdateSwap.Undo(InstalledExe);
+                else TryRemove();
                 throw;
             }
-            UpdateSwap.TryDelete(old);
         }
+        UpdateSwap.TryDelete(old);
         foreach (string document in AppFiles.Documents(from, false))
         {
-            Publish(document, Path.Combine(Folder, Path.GetFileName(document)));
-        }
-        if (!File.Exists(Path.Combine(Folder, Settings.FileName)))
-        {
-            foreach (string name in AppFiles.Data.Where(delegate(string n) { return File.Exists(Path.Combine(from, n)); }))
+            try
             {
-                Publish(Path.Combine(from, name), Path.Combine(Folder, name));
+                Publish(document, Path.Combine(Folder, Path.GetFileName(document)));
             }
+            catch (IOException) { } // It runs without them.
+            catch (UnauthorizedAccessException) { }
         }
-        Register();
         return InstalledExe;
+    }
+
+    // After a first installation that failed
+    void TryRemove()
+    {
+        UpdateSwap.TryDelete(InstalledExe);
+        try
+        {
+            Unregister(InstalledExe);
+        }
+        catch (Exception) { } // The reason for the failure is reported, not this one.
+    }
+
+    // What is there already stays. The choices for updates are only taken along if nothing was installed before.
+    void CopyData(string from)
+    {
+        List<string> mine = AppFiles.DataIn(from, false);
+        if (File.Exists(Path.Combine(Folder, Settings.FileName)))
+        {
+            return;
+        }
+        foreach (string file in mine.Where(File.Exists))
+        {
+            string target = Path.Combine(Folder, Path.GetFileName(file));
+            if (!File.Exists(target)) Publish(file, target);
+        }
     }
 
     StagedFile Stage(string source)
@@ -229,7 +296,7 @@ class Installation
         plan.Files.Add(exe + UpdateSwap.OldSuffix);
         plan.Files.AddRange(AppFiles.Documents(folder, IsInstalled(exe)));
         AppFiles.Downloads(folder, plan.Files, plan.Folders);
-        if (withSettings) plan.Files.AddRange(AppFiles.Data.Select(delegate(string name) { return Path.Combine(folder, name); }));
+        if (withSettings) plan.Files.AddRange(AppFiles.DataIn(folder, IsInstalled(exe)));
         // Only a folder of its own, never one such as Downloads that happens to be empty.
         if (IsInstalled(exe) || Path.GetFileName(folder).StartsWith("CopyPasteFile", StringComparison.OrdinalIgnoreCase)) plan.Folders.Add(folder);
         return plan;
@@ -261,10 +328,17 @@ static class CleanupScript
     {
         string file = Path.Combine(Path.GetTempPath(), "CopyPasteFile-cleanup-" + Guid.NewGuid().ToString("N") + ".cmd");
         File.WriteAllText(file, Build(Process.GetCurrentProcess().Id, plan), new UTF8Encoding(false));
-        // Not in the folder that is removed, because that would lock it.
-        Process.Start(new ProcessStartInfo("cmd.exe", "/d /v:off /s /c \"\"" + file + "\"\"")
+        Process.Start(StartInfo(file)).Dispose();
+    }
+
+    // With the full path of cmd.exe: Windows would first look for it next to this program, which may be in Downloads.
+    // The script is named without its folder, because cmd.exe would replace %names% in there.
+    internal static ProcessStartInfo StartInfo(string script)
+    {
+        return new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /v:off /s /c \"\".\\" + Path.GetFileName(script) + "\"\"")
         {
-            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath()
-        }).Dispose();
+            // Not in the folder that is removed, because that would lock it.
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(script)
+        };
     }
 }

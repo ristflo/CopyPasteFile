@@ -12,7 +12,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
 using System.Xml;
 
 // Shared by the conversions below.
@@ -23,12 +22,7 @@ static class CopiedText
     // Returns null if there is no text.
     internal static string Read()
     {
-        if (!ClipboardFormat.IsAvailable(ClipboardFormat.UnicodeText))
-        {
-            return null;
-        }
-        string text = Clipboard.GetText(TextDataFormat.UnicodeText);
-        return text == "" || text.Length > MaxLength ? null : text;
+        return ClipboardFormat.ReadText(MaxLength);
     }
 
     internal static bool CellsAvailable()
@@ -55,7 +49,7 @@ static class CopiedText
         {
             return null;
         }
-        string html = HtmlReader.Fragment(ReadFormat(HtmlClipboard.FormatName));
+        string html = HtmlReader.Fragment(ReadFormat(HtmlClipboard.FormatName, HtmlClipboard.MaxSize));
         return HtmlReader.HasText(html) ? html : null;
     }
 
@@ -66,9 +60,9 @@ static class CopiedText
     }
 
     // Data of a registered format, without the zeros that some programs add at the end. Returns null if it is missing.
-    internal static byte[] ReadFormat(string name)
+    internal static byte[] ReadFormat(string name, long maxSize)
     {
-        byte[] data = ClipboardFormat.Read(name);
+        byte[] data = ClipboardFormat.Read(name, maxSize);
         return data == null ? null : DrawingToSvgFile.TrimPadding(data);
     }
 }
@@ -129,7 +123,7 @@ class CellsToXmlFile : ClipboardToFile
 
     internal override byte[] Read()
     {
-        byte[] data = CopiedText.ReadFormat("XML Spreadsheet");
+        byte[] data = CopiedText.ReadFormat("XML Spreadsheet", 128L << 20);
         if (data == null || !IsWorkbook(data))
         {
             return null;
@@ -147,7 +141,7 @@ class CellsToXmlFile : ClipboardToFile
         {
             xml = "\r\n<?mso-application progid=\"Excel.Sheet\"?>" + xml;
         }
-        return CopiedText.Utf8(Regex.Replace(declaration, "encoding=\"[^\"]*\"", "encoding=\"UTF-8\"") + xml, false);
+        return CopiedText.Utf8(Regex.Replace(declaration, "encoding\\s*=\\s*(\"[^\"]*\"|'[^']*')", "encoding=\"UTF-8\"") + xml, false);
     }
 
     internal static bool IsWorkbook(byte[] data)
@@ -157,7 +151,8 @@ class CellsToXmlFile : ClipboardToFile
         {
             using (var reader = XmlReader.Create(new MemoryStream(data), options))
             {
-                return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "Workbook" && reader.NamespaceURI == Namespace;
+                return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "Workbook" && reader.NamespaceURI == Namespace
+                    && Xml.IsComplete(reader);
             }
         }
         catch (XmlException)
@@ -197,7 +192,7 @@ class CellsToTexFile : ClipboardToFile
 
     internal static string ToTex(List<string[]> rows)
     {
-        int columns = rows.Max(delegate(string[] row) { return row.Length; });
+        int columns = DelimitedTable.Columns(rows);
         var tex = new StringBuilder("\\begin{tabular}{").Append(string.Join(" ", Enumerable.Repeat("l", columns).ToArray())).Append("}\n\\hline\n");
         for (int r = 0; r < rows.Count; r++)
         {
@@ -270,7 +265,7 @@ class FormattedTextToMdFile : ClipboardToFile
     // The first row is the header, as GitHub requires one.
     internal static string Table(List<string[]> rows)
     {
-        int columns = rows.Max(delegate(string[] row) { return row.Length; });
+        int columns = DelimitedTable.Columns(rows);
         var md = new StringBuilder();
         for (int r = 0; r < rows.Count; r++)
         {
@@ -320,7 +315,7 @@ class EquationToMmlFile : ClipboardToFile
     {
         foreach (string format in Formats)
         {
-            byte[] data = CopiedText.ReadFormat(format);
+            byte[] data = CopiedText.ReadFormat(format, 5L << 20);
             if (MathFileToEquation.IsMath(data))
             {
                 return data;
@@ -355,7 +350,7 @@ class FormattedTextToHtmlFile : ClipboardToFile
 
     internal override byte[] Read()
     {
-        string html = Document(CopiedText.ReadFormat(HtmlClipboard.FormatName));
+        string html = Document(CopiedText.ReadFormat(HtmlClipboard.FormatName, HtmlClipboard.MaxSize));
         return html == null || !HtmlReader.HasText(html) ? null : CopiedText.Utf8(WithoutScripts(html), true);
     }
 
@@ -441,12 +436,12 @@ class FormattedTextToHtmlFile : ClipboardToFile
             return null;
         }
         string header = Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 1024));
-        int start = Offset(header, "StartHTML"), end = Offset(header, "EndHTML");
+        int start = HtmlReader.Offset(header, "StartHTML"), end = HtmlReader.Offset(header, "EndHTML");
         if (start < 0 || end > data.Length || end <= start)
         {
             // Some programs give only the fragment, or -1 for StartHTML.
-            start = Offset(header, "StartFragment");
-            end = Offset(header, "EndFragment");
+            start = HtmlReader.Offset(header, "StartFragment");
+            end = HtmlReader.Offset(header, "EndFragment");
             if (start < 0 || end > data.Length || end <= start)
             {
                 return null;
@@ -454,14 +449,6 @@ class FormattedTextToHtmlFile : ClipboardToFile
         }
         string html = Encoding.UTF8.GetString(data, start, end - start);
         return html.Trim() == "" ? null : html;
-    }
-
-    static int Offset(string header, string key)
-    {
-        Match m = Regex.Match(header, "^" + key + @":(-?\d{1,10})\r?$", RegexOptions.Multiline);
-        long value;
-        return m.Success && long.TryParse(m.Groups[1].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value)
-            && value >= 0 && value <= int.MaxValue ? (int)value : -1;
     }
 }
 
@@ -489,7 +476,7 @@ class FormattedTextToRtfFile : ClipboardToFile
 
     internal override byte[] Read()
     {
-        byte[] data = CopiedText.ReadFormat("Rich Text Format");
+        byte[] data = CopiedText.ReadFormat("Rich Text Format", 100L << 20);
         return ClipboardFormat.StartsWith(data, @"{\rtf") ? data : null;
     }
 }

@@ -56,8 +56,7 @@ static class ProgramFinder
     {
         if (executable.Folder != "")
         {
-            // A server that does not answer would block the window for long.
-            return executable.Folder.StartsWith(@"\\") || File.Exists(executable.FullPath);
+            return IsOnServer(executable.Folder) || File.Exists(executable.FullPath);
         }
         return installed.Any(executable.Covers)
             || new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.System }.Any(delegate(Environment.SpecialFolder folder)
@@ -65,6 +64,19 @@ static class ProgramFinder
                 string path = Path.Combine(Environment.GetFolderPath(folder), executable.FileName);
                 return File.Exists(path) && executable.Covers(path);
             });
+    }
+
+    // Such a file is not looked for, because a server that does not answer would block the window for long.
+    internal static bool IsOnServer(string folder)
+    {
+        try
+        {
+            return folder.StartsWith(@"\\") || new DriveInfo(Path.GetPathRoot(folder)).DriveType == DriveType.Network;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     // Takes a few seconds, because it reads all shortcuts in the Start menu. They need an STA thread.

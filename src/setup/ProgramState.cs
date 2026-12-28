@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 class ProgramState
 {
@@ -14,24 +15,32 @@ class ProgramState
     internal bool CheckForUpdates = true, InstallUpdates, RunFromHere;
     internal DateTime? LastCheck; // UTC
     internal string SkippedVersion = "";
+    internal bool IsUnreadable; // The file exists, but cannot be read at the moment.
 
     internal static string Folder { get { return AppDomain.CurrentDomain.BaseDirectory; } }
 
-    // Never fails: what cannot be read has its default.
+    // Never fails. While the file cannot be read, nothing happens by itself, because it may say so.
     internal static ProgramState Load(string folder)
     {
-        var state = new ProgramState();
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (string line in File.ReadAllLines(Path.Combine(folder, FileName)))
-            {
-                int split = line.IndexOf('=');
-                if (split > 0 && !line.StartsWith("#")) values[line.Substring(0, split).Trim()] = line.Substring(split + 1).Trim();
-            }
+            return Read(folder);
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        return new ProgramState { IsUnreadable = true, CheckForUpdates = false, RunFromHere = true };
+    }
+
+    // A value that is missing or not understood has its default.
+    static ProgramState Read(string folder)
+    {
+        var state = new ProgramState();
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string line in ReadLines(Path.Combine(folder, FileName)))
+        {
+            int split = line.IndexOf('=');
+            if (split > 0 && !line.StartsWith("#")) values[line.Substring(0, split).Trim()] = line.Substring(split + 1).Trim();
+        }
 
         string value;
         if (values.TryGetValue("check for updates", out value)) state.CheckForUpdates = value != "no";
@@ -47,17 +56,67 @@ class ProgramState
         return state;
     }
 
-    // Reads the file again first, because the settings window and the update check can both write to it.
+    static string[] ReadLines(string file)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllLines(file);
+            }
+            catch (FileNotFoundException)
+            {
+                return new string[0];
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return new string[0];
+            }
+            catch (IOException)
+            {
+                if (attempt == 3) throw;
+                Thread.Sleep(50); // Another process may just be replacing it.
+            }
+        }
+    }
+
+    // Reads the file again first, because the settings window and the update check can both write to it, one after the
+    // other. Fails if the file cannot be read, because its other values would be lost.
     internal static void Change(string folder, Action<ProgramState> change)
     {
-        ProgramState state = Load(folder);
-        change(state);
+        using (var one = new Mutex(false, @"Local\CopyPasteFile.State"))
+        {
+            bool taken;
+            try
+            {
+                taken = one.WaitOne(5000);
+            }
+            catch (AbandonedMutexException)
+            {
+                taken = true; // The file is only ever replaced as a whole.
+            }
+            if (!taken) throw new IOException("The file " + FileName + " is in use.");
+            try
+            {
+                ProgramState state = Read(folder);
+                change(state);
+                state.Write(folder);
+            }
+            finally
+            {
+                one.ReleaseMutex();
+            }
+        }
+    }
+
+    void Write(string folder)
+    {
         var text = new StringBuilder("# Written by CopyPasteFile. The conversions are in conversions.ini.\r\n");
-        text.AppendLine("check for updates = " + (state.CheckForUpdates ? "yes" : "no"));
-        text.AppendLine("install updates = " + (state.InstallUpdates ? "yes" : "no"));
-        if (state.RunFromHere) text.AppendLine("run from this folder = yes");
-        if (state.SkippedVersion != "") text.AppendLine("skipped version = " + state.SkippedVersion);
-        if (state.LastCheck != null) text.AppendLine("last check = " + state.LastCheck.Value.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
+        text.AppendLine("check for updates = " + (CheckForUpdates ? "yes" : "no"));
+        text.AppendLine("install updates = " + (InstallUpdates ? "yes" : "no"));
+        if (RunFromHere) text.AppendLine("run from this folder = yes");
+        if (SkippedVersion != "") text.AppendLine("skipped version = " + SkippedVersion);
+        if (LastCheck != null) text.AppendLine("last check = " + LastCheck.Value.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
 
         string target = Path.Combine(folder, FileName);
         byte[] data = new UTF8Encoding(false).GetBytes(text.ToString());

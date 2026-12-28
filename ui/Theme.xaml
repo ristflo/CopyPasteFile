@@ -401,57 +401,6 @@
         </Setter>
     </Style>
 
-    <!-- The vertical navigation: the TabControl's tab strip restyled as a flat list with icons -->
-    <Style x:Key="NavTabs" TargetType="TabControl">
-        <Setter Property="TabStripPlacement" Value="Left"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="TabControl">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Left" Width="172" Margin="8,8,0,8" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once"/>
-                        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Separator}" BorderThickness="1,0,0,0">
-                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="20,16,20,12"/>
-                        </Border>
-                    </DockPanel>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- A navigation entry. Tag holds the icon glyph. -->
-    <Style TargetType="TabItem">
-        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="TabItem">
-                    <Grid Height="34" Margin="0,0,8,2" Background="Transparent">
-                        <Border x:Name="Box" CornerRadius="{StaticResource Corner}" Background="Transparent"/>
-                        <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource Accent}"
-                                HorizontalAlignment="Left" Visibility="Hidden"/>
-                        <DockPanel Margin="12,0,8,0">
-                            <TextBlock Style="{StaticResource Glyph}" Text="{TemplateBinding Tag}" Margin="0,0,8,0" Width="16"/>
-                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </DockPanel>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource NavHover}"/>
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource NavSelected}"/>
-                            <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
-                            <Setter Property="FontWeight" Value="SemiBold"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- A section that opens and closes: a chevron and the header, the content below it -->
     <Style TargetType="Expander">
         <Setter Property="Foreground" Value="{DynamicResource Text}"/>

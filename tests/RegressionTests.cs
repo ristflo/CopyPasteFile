@@ -22,7 +22,7 @@ static class RegressionTests
             {
                 throw new InvalidOperationException("Run in an isolated directory with tests/run.ps1.");
             }
-            foreach (Action suite in new Action[] { Configuration, Files, Names, ClipboardChanges, Tables, Conversions, Windows, SetupTests.Setup })
+            foreach (Action suite in new Action[] { Configuration, Files, Names, ClipboardChanges, Tables, Conversions, EdgeCaseTests.EdgeCases, Windows, SetupTests.Setup })
             {
                 // With arguments, only the suites they name, so that several processes can share the work.
                 if (args.Length > 0 && !args.Contains(suite.Method.Name)) continue;
@@ -700,7 +700,7 @@ static class RegressionTests
         var timer = System.Diagnostics.Stopwatch.StartNew();
         Check(!HtmlReader.HasText("<a " + new string('x', 200000) + ">"), "long attribute name");
         string wide = "<table><tr><td colspan=1000>x" + string.Concat(Enumerable.Repeat("<tr><td>", 20000));
-        Check(HtmlReader.ToMarkdown(wide).Length < 40000000, "size limit of Markdown tables");
+        Throws<InvalidDataException>(() => HtmlReader.ToMarkdown(wide), "size limit of Markdown tables");
         Check(HtmlReader.FirstTable(string.Concat(Enumerable.Repeat("<tr><td rowspan=1000 colspan=1000>", 20)) .Insert(0, "<table>")
             + string.Concat(Enumerable.Repeat("<tr><td>", 999))) == null, "cell limit with merged cells");
         foreach (string bad in new[] { "<b><h2>Title</h2></b>", "<strong><ul><li>a</li></ul></strong>", "<b><pre>code</pre></b>" })
@@ -1112,6 +1112,7 @@ static class RegressionTests
             clickCancel();
             Check(questions == 2 && isClosed, "discard the changes in " + palette);
         }
+        EdgeCaseTests.InWindows();
         app.Shutdown();
     }
 

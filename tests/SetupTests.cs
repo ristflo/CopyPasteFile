@@ -202,8 +202,9 @@ static class SetupTests
         // Like a running program, the file can be renamed but not written.
         using (new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
         {
-            UpdateSwap.Apply(exe, prepared, false);
+            UpdateSwap.Apply(exe, prepared);
         }
+        UpdateSwap.PublishDocuments(folder, prepared, false);
         Check(File.ReadAllText(exe) == "new" && File.ReadAllText(exe + ".old") == "old", "swapped program");
         Check(File.ReadAllText(Path.Combine(folder, AppFiles.Readme)) == "# Another program", "another README is kept");
         Check(File.Exists(Path.Combine(folder, AppFiles.License)), "license added");
@@ -211,10 +212,11 @@ static class SetupTests
         Check(File.ReadAllText(exe) == "old" && !File.Exists(exe + ".old"), "undone swap");
         File.WriteAllText(Path.Combine(folder, AppFiles.Readme), "# CopyPasteFile\r\n");
         prepare();
-        UpdateSwap.Apply(exe, prepared, false);
+        UpdateSwap.Apply(exe, prepared);
+        UpdateSwap.PublishDocuments(folder, prepared, false);
         UpdateSwap.CleanUp(exe);
         Check(File.ReadAllText(Path.Combine(folder, AppFiles.Readme)) == "new" && !File.Exists(exe + ".old"), "own README is replaced");
-        RegressionTests.Throws<FileNotFoundException>(delegate { UpdateSwap.Apply(exe, prepared, false); }, "swap without a new program");
+        RegressionTests.Throws<FileNotFoundException>(delegate { UpdateSwap.Apply(exe, prepared); }, "swap without a new program");
         Check(File.ReadAllText(exe) == "new", "program is back after a failed swap");
     }
 
@@ -224,8 +226,8 @@ static class SetupTests
         string exe = Path.Combine(from, AppFiles.Exe), testKey = @"Software\CopyPasteFile.Tests." + Guid.NewGuid().ToString("N");
         File.WriteAllText(exe, "1");
         File.WriteAllText(Path.Combine(from, AppFiles.Readme), "# CopyPasteFile");
-        File.WriteAllText(Path.Combine(from, AppFiles.License), "MIT");
-        File.WriteAllText(Path.Combine(from, Settings.FileName), "mine");
+        File.WriteAllText(Path.Combine(from, AppFiles.License), "MIT License, " + Program.Company);
+        File.WriteAllText(Path.Combine(from, Settings.FileName), "[File names]\ntemplate = mine");
         File.WriteAllText(Path.Combine(menu, "CopyPasteFile settings.lnk"), "1.8");
         using (RegistryKey root = Registry.CurrentUser.CreateSubKey(testKey))
         {

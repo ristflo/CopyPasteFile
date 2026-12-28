@@ -17,6 +17,7 @@ class AppPage
     readonly TextBlock status;
     Release release; // The newer version that is offered, if any
     bool working;
+    ProgramState choices; // As they are saved
 
     internal AppPage(Window window, Func<bool> hasChanges, Action<string> showMessage)
     {
@@ -34,8 +35,7 @@ class AppPage
         remove = Find<Button>("uninstall");
 
         ProgramState state = ProgramState.Load(ProgramState.Folder);
-        check.IsChecked = state.CheckForUpdates;
-        automatic.IsChecked = state.InstallUpdates;
+        ShowChoices(state);
         check.Click += delegate { Change(delegate(ProgramState s) { s.CheckForUpdates = check.IsChecked == true; }); };
         automatic.Click += delegate { Change(delegate(ProgramState s) { s.InstallUpdates = automatic.IsChecked == true; }); };
         checkNow.Click += delegate { Check(true); };
@@ -63,7 +63,8 @@ class AppPage
         {
             if (MayClose() && Setup.Uninstall(new WindowInteropHelper(window).Handle)) window.Close();
         };
-        Show(state.LastCheck == null ? "Not checked yet." : "Last check: " + state.LastCheck.Value.ToLocalTime().ToString("g") + ".", null);
+        Show(state.IsUnreadable ? "The choices for updates can't be read, so CopyPasteFile doesn't check by itself now."
+            : state.LastCheck == null ? "Not checked yet." : "Last check: " + state.LastCheck.Value.ToLocalTime().ToString("g") + ".", null);
         window.Loaded += delegate
         {
             if (!isBuild && Updater.IsDue(ProgramState.Load(ProgramState.Folder), DateTime.UtcNow)) Check(false);
@@ -80,16 +81,32 @@ class AppPage
         return true;
     }
 
+    // As they are saved. Clicks on them raise their events, this does not.
+    void ShowChoices(ProgramState state)
+    {
+        check.IsChecked = state.CheckForUpdates;
+        automatic.IsChecked = state.InstallUpdates;
+        automatic.IsEnabled = state.CheckForUpdates; // It would never happen without the checks.
+        choices = state;
+    }
+
     bool Change(Action<ProgramState> change)
     {
         try
         {
-            ProgramState.Change(ProgramState.Folder, change);
+            ProgramState changed = null;
+            ProgramState.Change(ProgramState.Folder, delegate(ProgramState s)
+            {
+                change(s);
+                changed = s;
+            });
+            ShowChoices(changed);
             return true;
         }
         catch (Exception e)
         {
-            showMessage("This could not be saved. " + e.Message);
+            ShowChoices(choices);
+            showMessage("This could not be saved, so nothing changed. " + e.Message);
             return false;
         }
     }
@@ -153,7 +170,7 @@ class AppPage
             {
                 problem = e.Message;
             }
-            UpdateSwap.CleanUpDownloads(ProgramState.Folder);
+            if (prepared != null) UpdateSwap.CleanUpDownload((string)prepared);
             Show((problem ?? "The background program is busy. Finish the paste, then try again.") + " Nothing was installed.", chosen);
         });
     }

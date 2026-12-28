@@ -45,6 +45,7 @@ class FormatChoice : Form
     uint explorer; // The process of the rename box, or zero before it was open for the first time.
     bool expecting = true; // The next rename box is the one of this file.
     bool enterTaken, busy, roundedByWindows;
+    RenamedEventArgs renamed; // What Explorer did during other work, which is handled after it.
     float scale;
 
     // Returns at once. view is as in Program.PasteInto.
@@ -149,6 +150,12 @@ class FormatChoice : Form
         {
             busy = false;
         }
+        if (renamed != null && !IsDisposed)
+        {
+            RenamedEventArgs e = renamed;
+            renamed = null;
+            FileRenamed(e);
+        }
     }
 
     void SetFile(PastedFile saved, ClipboardToFile format)
@@ -210,9 +217,10 @@ class FormatChoice : Form
             if (open != box)
             {
                 string initial = TypedName(open);
-                if (!string.Equals(initial, Path.GetFileName(file), StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(initial, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase)
-                    && !IsRenaming(open, file)) // The user may have started typing before the first look.
+                bool sameName = string.Equals(initial, Path.GetFileName(file), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(initial, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase);
+                // Another folder can have a file of the same name, and the user may have started typing before the first look.
+                if (!(IsRenaming(open) ?? sameName))
                 {
                     if (waiting.Elapsed > OpeningTime) Finish();
                     return;
@@ -244,9 +252,11 @@ class FormatChoice : Form
         }
     }
 
-    // True if the Explorer window of the box has the file as its focused item, which is the one being renamed.
-    static bool IsRenaming(IntPtr box, string file)
+    // Whether the Explorer window of the box has the file as its focused item, which is the one being renamed.
+    // Null if Explorer does not tell.
+    bool? IsRenaming(IntPtr box)
     {
+        bool unknown = false, found = false;
         try
         {
             IntPtr root = GetAncestor(box, 2 /* GA_ROOT */);
@@ -270,24 +280,41 @@ class FormatChoice : Form
                 dynamic desktop = Program.FindDesktop(windows);
                 if (desktop != null) views.Add(desktop.Document);
             }
+            found = views.Count > 0;
             foreach (dynamic view in views)
             {
                 try
                 {
                     dynamic item = view.FocusedItem;
-                    if (item != null && string.Equals((string)item.Path, file, StringComparison.OrdinalIgnoreCase)) return true;
+                    string path = item == null ? null : (string)item.Path;
+                    if (path != null && IsThisFile(path)) return true;
+                    unknown |= path == null;
                 }
                 catch (Exception)
                 {
-                    // A tab that shows no folder.
+                    unknown = true; // A tab that shows no folder.
                 }
             }
         }
         catch (Exception)
         {
-            // Explorer did not respond; treat the box as someone else's.
+            return null; // Explorer did not respond.
         }
-        return false;
+        return unknown || !found ? (bool?)null : false;
+    }
+
+    // The same file can have several paths, for example on a mapped drive.
+    bool IsThisFile(string path)
+    {
+        try
+        {
+            return string.Equals(path, file, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(Path.GetFileName(path), Path.GetFileName(file), StringComparison.OrdinalIgnoreCase) && pasted.Matches(path));
+        }
+        catch (Exception)
+        {
+            return false; // It cannot be read, unlike this file.
+        }
     }
 
     void Mark(ClipboardToFile format)
@@ -426,13 +453,7 @@ class FormatChoice : Form
         try
         {
             watcher = new FileSystemWatcher(Path.GetDirectoryName(file)) { NotifyFilter = NotifyFilters.FileName, SynchronizingObject = this };
-            watcher.Renamed += delegate(object sender, RenamedEventArgs e)
-            {
-                if (string.Equals(e.OldFullPath, file, StringComparison.OrdinalIgnoreCase))
-                {
-                    Guarded(delegate { Renamed(e.FullPath); });
-                }
-            };
+            watcher.Renamed += delegate(object sender, RenamedEventArgs e) { FileRenamed(e); };
             watcher.EnableRaisingEvents = true;
         }
         catch (Exception)
@@ -441,8 +462,23 @@ class FormatChoice : Form
         }
     }
 
+    void FileRenamed(RenamedEventArgs e)
+    {
+        if (!string.Equals(e.OldFullPath, file, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        if (busy)
+        {
+            renamed = e;
+            return;
+        }
+        Guarded(delegate { Renamed(e.FullPath); });
+    }
+
     void Renamed(string path)
     {
+        TakeEnter(false); // Reading can take a while, and the key is meant for other windows, too.
         file = path;
         string name = Path.GetFileName(path);
         // If Explorer hides extensions, a typed one ends up before the real one.
@@ -487,6 +523,7 @@ class FormatChoice : Form
         {
             return;
         }
+        TakeEnter(false); // Reading can take a while, and the key is meant for other windows, too. See Follow
         string typedName = TypedName(box);
         ClipboardToFile typed = FormatOf(typedName);
         if (format == used && (typed == used || typed == null))
@@ -519,7 +556,6 @@ class FormatChoice : Form
             }
             Thread.Sleep(20);
         }
-        TakeEnter(false);
         Visible = false;
         box = IntPtr.Zero;
         if (data == null)
@@ -550,6 +586,10 @@ class FormatChoice : Form
             name = WithoutExtension(Path.GetFileName(file));
         }
         SetFile(pasted.Convert(file, name, format.Extension, data), format);
+        if (pasted.Leftover != null)
+        {
+            Program.Fail("The file was saved as " + Path.GetFileName(file) + ", but the previous one could not be deleted. It is still there:\n\n" + pasted.Leftover);
+        }
     }
 
     string WithoutExtension(string name)

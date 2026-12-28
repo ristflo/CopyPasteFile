@@ -211,20 +211,17 @@ class ReleaseSource
             throw new UpdateException("The checksum file doesn't match GitHub's checksum of the package.");
         }
 
-        string updates = Path.Combine(dataFolder, AppFiles.UpdatesFolder);
-        Directory.CreateDirectory(updates);
-        string zip = Path.Combine(updates, Release.PackageName(release.Version));
+        string folder = AppFiles.NewDownload(dataFolder), zip = Path.Combine(folder, AppFiles.DownloadedZip);
         try
         {
             if (Download(release.Package, zip) != expected) throw new UpdateException("The downloaded package doesn't match its checksum.");
-            string folder = Path.Combine(updates, "CopyPasteFile-" + release.DisplayVersion);
             Unpack(zip, folder);
             CheckProgram(Path.Combine(folder, AppFiles.Exe), release.Version);
             return folder;
         }
         catch
         {
-            UpdateSwap.CleanUpDownloads(dataFolder);
+            UpdateSwap.CleanUpDownload(folder);
             throw;
         }
     }
@@ -263,7 +260,7 @@ class ReleaseSource
         using (Reply reply = Open(url))
         using (SHA256 hash = SHA256.Create())
         {
-            using (var target = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var target = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 Copy(reply.Body, MaxPackage, delegate(byte[] data, int offset, int count)
                 {
@@ -289,7 +286,7 @@ class ReleaseSource
                     List<ZipArchiveEntry> entries = archive.Entries.Where(delegate(ZipArchiveEntry e) { return e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase); }).ToList();
                     if (entries.Count != 1) throw new UpdateException("The package is not complete.");
                     using (Stream source = entries[0].Open())
-                    using (var target = new FileStream(Path.Combine(folder, name), FileMode.Create, FileAccess.Write))
+                    using (var target = new FileStream(Path.Combine(folder, name), FileMode.CreateNew, FileAccess.Write))
                     {
                         Copy(source, MaxPackage, target.Write);
                     }

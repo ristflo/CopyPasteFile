@@ -114,7 +114,8 @@ static class FileNames
         }
         if (Uses(template, "program"))
         {
-            parts.Program = ActiveRules.NameOf(RunningApp.OfClipboard());
+            string program = ActiveRules.NameOf(RunningApp.OfClipboard());
+            parts.Program = clipboard == null || clipboard.IsCurrent ? program : ""; // It may be the one of a newer copy.
         }
         if (Uses(template, "text"))
         {
@@ -123,7 +124,14 @@ static class FileNames
         // Windows programs often fail with paths of 260 characters. The extension and a number come after the name.
         int maxLength = Math.Max(20, Math.Min(MaxName, 240 - folder.Length));
         return Fill(template, parts, Uses(template, "n") ? NamesIn(folder) : new HashSet<string>(),
-            formats.ConvertAll(delegate(ClipboardToFile format) { return format.Extension; }), maxLength);
+            Extensions(formats), maxLength);
+    }
+
+    // All that count as a chosen format when they are at the end of a name
+    internal static List<string> Extensions(List<ClipboardToFile> formats)
+    {
+        return formats.SelectMany(delegate(ClipboardToFile format) { return new[] { format.Extension, format.OtherExtension }; })
+            .Where(delegate(string extension) { return extension != null; }).ToList();
     }
 
     // Only the beginning. Without it, the name is still useful, so a failure does not stop the paste.
@@ -133,10 +141,9 @@ static class FileNames
         {
             byte[] data = clipboard.Read(delegate
             {
-                string text = ClipboardFormat.IsAvailable(ClipboardFormat.UnicodeText) ? Clipboard.GetText(TextDataFormat.UnicodeText) : "";
-                return text == "" ? null : Encoding.Unicode.GetBytes(text.Substring(0, Math.Min(text.Length, 4000)));
+                return ClipboardFormat.Read(ClipboardFormat.UnicodeText, 8000, true);
             });
-            return data == null ? "" : Encoding.Unicode.GetString(data);
+            return data == null ? "" : ClipboardFormat.TextIn(data);
         }
         catch (Exception)
         {
@@ -184,12 +191,12 @@ static class FileNames
         }
         name = Shorten(name, maxLength);
         // "notes.md" would look like a chosen format while the file is renamed.
+        name = name.TrimEnd(' ', '.');
         string extension;
         while ((extension = extensions.Find(delegate(string e) { return name.EndsWith(e, StringComparison.OrdinalIgnoreCase); })) != null)
         {
-            name = name.Substring(0, name.Length - extension.Length);
+            name = name.Substring(0, name.Length - extension.Length).TrimEnd(' ', '.');
         }
-        name = name.TrimEnd(' ', '.');
         if (name == "")
         {
             name = Compose(Default, parts, "", n);

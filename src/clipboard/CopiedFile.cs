@@ -11,26 +11,35 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Timer = System.Threading.Timer;
 
 sealed class CopiedFile
 {
-    // Only the message thread accesses this queue. One worker reads a file
-    // at a time. A newer event replaces any pending work.
     readonly SynchronizationContext ui = new WindowsFormsSynchronizationContext();
-    bool reading;
-    Action pending;
+    readonly ReadQueue queue;
     int generation;
     readonly Action<string> report; // Gets the reason why a file could not be converted, or "" if one could.
 
     internal CopiedFile(Action<string> report)
     {
         this.report = report;
+        queue = new ReadQueue(delegate(Action work)
+        {
+            try
+            {
+                ui.Post(delegate { work(); }, null);
+            }
+            catch (InvalidOperationException)
+            {
+                // The message loop was closed during the read.
+            }
+        });
     }
 
     internal void Cancel()
     {
         generation++;
-        pending = null;
+        queue.Cancel();
     }
 
     internal void Update(IntPtr activeWindow, IntPtr ownWindow)
@@ -72,54 +81,41 @@ sealed class CopiedFile
 
         if (state == 0 || state != ClipboardSnapshot.GetClipboardSequenceNumber()) return;
         int request = generation;
-        pending = delegate
+        string problem = "";
+        Dictionary<uint, byte[]> contents = null;
+        queue.Add(delegate { contents = ReadContents(path, rules, target, out problem); }, delegate
         {
-            string problem;
-            Dictionary<uint, byte[]> contents = ReadContents(path, rules, target, out problem);
-            try
+            if (request != generation) return;
+            if (contents.Count == 0)
             {
-                ui.Post(delegate
-                {
-                    try
-                    {
-                        if (request == generation)
-                        {
-                            report(contents.Count > 0 ? "" : problem);
-                        }
-                        if (request == generation && contents.Count > 0 && Program.GetForegroundWindow() == activeWindow)
-                        {
-                            Add(contents, state, ownWindow, activeWindow);
-                        }
-                    }
-                    finally
-                    {
-                        reading = false;
-                        StartNext();
-                    }
-                }, null);
+                report(problem);
             }
-            catch (InvalidOperationException)
+            else if (Program.GetForegroundWindow() == activeWindow)
             {
-                // The message loop was closed during the read.
+                int added = Add(contents, state, ownWindow, activeWindow);
+                if (added >= 0) report(ProblemAfter(added, contents.Count, Path.GetFileName(path)));
             }
-        };
-        StartNext();
+        });
     }
 
-    void StartNext()
+    internal static string ProblemAfter(int added, int wanted, string file)
     {
-        if (reading || pending == null)
-        {
-            return;
-        }
-        Action work = pending;
-        pending = null;
-        reading = true;
-        ThreadPool.QueueUserWorkItem(delegate { work(); });
+        return added == wanted ? ""
+            : added == 0 ? file + " could not be added to the clipboard, because it was in use. Copy the file again."
+            : "Only a part of the formats of " + file + " could be added to the clipboard.";
     }
 
     // problem says why the file could not be used, if nothing at all could be read from it.
     internal static Dictionary<uint, byte[]> ReadContents(string path, List<Rule> rules, RunningApp target, out string problem)
+    {
+        Dictionary<uint, byte[]> contents = null;
+        string reason = "";
+        FileToClipboard.ReadingOnce(delegate { contents = ReadEach(path, rules, target, out reason); });
+        problem = reason;
+        return contents;
+    }
+
+    static Dictionary<uint, byte[]> ReadEach(string path, List<Rule> rules, RunningApp target, out string problem)
     {
         var contents = new Dictionary<uint, byte[]>();
         problem = "";
@@ -157,26 +153,30 @@ sealed class CopiedFile
         return contents;
     }
 
-    // Does nothing if the clipboard has changed since it had the given state.
-    static void Add(Dictionary<uint, byte[]> contents, uint state, IntPtr ownWindow, IntPtr activeWindow)
+    // Returns how many formats were added, or -1 if nothing had to be done, because the clipboard has changed since it had
+    // the given state or another window is active.
+    static int Add(Dictionary<uint, byte[]> contents, uint state, IntPtr ownWindow, IntPtr activeWindow)
     {
         for (int attempt = 0; !OpenClipboard(ownWindow); attempt++)
         {
             if (attempt == 10)
             {
-                return;
+                return 0;
             }
             Thread.Sleep(30);
         }
         try
         {
-            if (state != 0 && ClipboardSnapshot.GetClipboardSequenceNumber() == state && Program.GetForegroundWindow() == activeWindow)
+            if (state == 0 || ClipboardSnapshot.GetClipboardSequenceNumber() != state || Program.GetForegroundWindow() != activeWindow)
             {
-                foreach (KeyValuePair<uint, byte[]> item in contents)
-                {
-                    SetData(item.Key, item.Value); // Without EmptyClipboard, this adds to what is there.
-                }
+                return -1;
             }
+            int added = 0;
+            foreach (KeyValuePair<uint, byte[]> item in contents)
+            {
+                if (SetData(item.Key, item.Value)) added++; // Without EmptyClipboard, this adds to what is there.
+            }
+            return added;
         }
         finally
         {
@@ -184,20 +184,20 @@ sealed class CopiedFile
         }
     }
 
-    static void SetData(uint format, byte[] data)
+    static bool SetData(uint format, byte[] data)
     {
         const uint Moveable = 2;
         IntPtr memory = GlobalAlloc(Moveable, new UIntPtr((uint)data.Length));
         if (memory == IntPtr.Zero)
         {
-            return;
+            return false;
         }
         try
         {
             IntPtr address = GlobalLock(memory);
             if (address == IntPtr.Zero)
             {
-                return;
+                return false;
             }
             try
             {
@@ -211,6 +211,7 @@ sealed class CopiedFile
             {
                 memory = IntPtr.Zero; // Windows owns the allocation now.
             }
+            return memory == IntPtr.Zero;
         }
         finally
         {
@@ -241,4 +242,86 @@ sealed class CopiedFile
 
     [DllImport("kernel32.dll")]
     static extern IntPtr GlobalFree(IntPtr memory);
+}
+
+// Reads one file at a time in the background. A newer request replaces the one that waits. A read that is no longer
+// wanted cannot be stopped, for example if a network drive does not answer, so after a while it no longer holds up the
+// next one. There are never more than two at the same time. All methods are called on the message thread.
+sealed class ReadQueue
+{
+    sealed class Request
+    {
+        internal Action Read, Done;
+        internal DateTime Started;
+    }
+
+    readonly Action<Action> post; // Runs something on the message thread
+    readonly TimeSpan patience;
+    readonly List<Request> running = new List<Request>();
+    Request waiting;
+    Timer retry; // Kept in a field so that it is not garbage collected.
+
+    internal ReadQueue(Action<Action> post) : this(post, TimeSpan.FromSeconds(3)) { }
+
+    internal ReadQueue(Action<Action> post, TimeSpan patience)
+    {
+        this.post = post;
+        this.patience = patience;
+    }
+
+    internal void Cancel()
+    {
+        waiting = null;
+    }
+
+    // done is called on the message thread after the read.
+    internal void Add(Action read, Action done)
+    {
+        waiting = new Request { Read = read, Done = done };
+        Next();
+    }
+
+    void Next()
+    {
+        if (waiting == null || running.Count == 2)
+        {
+            return;
+        }
+        if (running.Count == 1)
+        {
+            TimeSpan left = running[0].Started + patience - DateTime.UtcNow;
+            if (left > TimeSpan.Zero)
+            {
+                if (retry != null) retry.Dispose();
+                retry = new Timer(delegate { post(Next); }, null, (int)left.TotalMilliseconds + 20, Timeout.Infinite);
+                return;
+            }
+        }
+        Request request = waiting;
+        waiting = null;
+        request.Started = DateTime.UtcNow;
+        running.Add(request);
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                request.Read();
+            }
+            finally
+            {
+                post(delegate
+                {
+                    running.Remove(request);
+                    try
+                    {
+                        request.Done();
+                    }
+                    finally
+                    {
+                        Next();
+                    }
+                });
+            }
+        });
+    }
 }

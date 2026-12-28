@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -137,6 +138,43 @@ static class HtmlReader
                 continue;
             }
             yield return new HtmlToken { IsTag = true, IsEnd = isEnd, Name = name, Attributes = isEnd ? null : Attributes(rest.Substring(nameEnd)) };
+        }
+    }
+
+    // The positions of the content of the body, or of the whole text if there is no body. Skips comments, scripts and
+    // styles, in which a tag is only text.
+    internal static void Body(string html, out int start, out int end)
+    {
+        start = 0;
+        end = html.Length;
+        int noDouble = int.MaxValue, noSingle = int.MaxValue;
+        bool found = false;
+        for (int i = html.IndexOf('<'); i >= 0 && i < html.Length; i = html.IndexOf('<', i))
+        {
+            if (string.CompareOrdinal(html, i, "<!--", 0, 4) == 0)
+            {
+                i = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                if (i < 0) return;
+                continue;
+            }
+            int close = TagEnd(html, i, ref noDouble, ref noSingle);
+            if (close < 0) return;
+            string name = Regex.Match(html.Substring(i + 1, Math.Min(close - i - 1, 10)), @"^/?[a-zA-Z][a-zA-Z0-9:-]*").Value.ToLowerInvariant();
+            if (name == "script" || name == "style")
+            {
+                close = html.IndexOf("</" + name, close, StringComparison.OrdinalIgnoreCase);
+                if (close < 0) return;
+            }
+            else if (name == "body" && !found)
+            {
+                start = close + 1;
+                found = true;
+            }
+            else if (name == "/body" && found)
+            {
+                end = i;
+            }
+            i = name == "script" || name == "style" ? close : close + 1;
         }
     }
 
@@ -380,9 +418,11 @@ static class HtmlReader
         foreach (HtmlToken token in Tokens(html))
         {
             writer.Add(token);
-            if (writer.Full) break;
+            writer.CheckSize();
         }
-        return writer.Result();
+        string text = writer.Result();
+        writer.CheckSize();
+        return text;
     }
 
     sealed class MarkdownWriter
@@ -407,7 +447,13 @@ static class HtmlReader
         Mark codeStart, preStart; // The content of the code that is open
         bool continueItem; // Text after a nested list starts a new paragraph of the item above.
 
-        internal bool Full { get { return written > MaxOutput || (table != null && table.Full); } }
+        bool Full { get { return written > MaxOutput || (table != null && table.Full); } }
+
+        // A part of the text would look like all of it.
+        internal void CheckSize()
+        {
+            if (Full) throw new InvalidDataException("The copied text is too large for Markdown. Copy a smaller part of it.");
+        }
 
         internal void Add(HtmlToken token)
         {
@@ -537,7 +583,7 @@ static class HtmlReader
                             Block();
                             string[] lines = inner.Split('\n');
                             written += 2 * lines.Length; // The text itself was counted when it was written.
-                            output.Append(string.Join("\n", lines.Select(delegate(string l) { return ("> " + l).TrimEnd(); }).ToArray()));
+                            output.Append(string.Join("\n", lines.Select(delegate(string l) { return l == "" ? ">" : "> " + l; }).ToArray()));
                             Block();
                         }
                     }
@@ -817,8 +863,9 @@ static class HtmlReader
                 // The cells are already Markdown, so only the layout is added here.
                 int columns = rows.Max(delegate(string[] r) { return r.Length; });
                 var text = new StringBuilder();
-                for (int r = 0; r < rows.Count && text.Length <= MaxOutput; r++)
+                for (int r = 0; r < rows.Count; r++)
                 {
+                    if (text.Length > MaxOutput) { written = text.Length; return; } // See CheckSize
                     text.Append('|');
                     for (int c = 0; c < columns; c++) text.Append(' ').Append(c < rows[r].Length ? rows[r][c] : "").Append(" |");
                     text.Append('\n');
@@ -842,9 +889,32 @@ static class HtmlReader
                 EndCell();
                 WriteTable();
             }
-            string text = string.Join("\n", output.ToString().Split('\n').Select(delegate(string l) { return l.TrimEnd(' ', '\t'); }).ToArray());
-            text = Regex.Replace(text, @"\n{3,}", "\n\n");
-            return text.Trim('\n', ' ') + "\n";
+            return Tidy(output.ToString()).Trim('\n', ' ') + "\n";
+        }
+
+        // Without spaces at the ends of lines and with one empty line at most, except in code. In other text, backticks have
+        // a \ before them, so a line of them is always the start or the end of code.
+        static string Tidy(string markdown)
+        {
+            var text = new StringBuilder(markdown.Length);
+            string fence = null;
+            bool empty = false;
+            foreach (string line in markdown.Split('\n'))
+            {
+                Match mark = Regex.Match(line, "^(?:> ?)*(`{3,})$");
+                bool isFence = mark.Success && (fence == null || mark.Groups[1].Value == fence);
+                string tidy = fence == null ? line.TrimEnd(' ', '\t') : line;
+                if (isFence)
+                {
+                    fence = fence == null ? mark.Groups[1].Value : null;
+                }
+                if (tidy != "" || !empty || fence != null)
+                {
+                    text.Append(tidy).Append('\n');
+                }
+                empty = tidy == "" && fence == null;
+            }
+            return text.ToString();
         }
     }
 

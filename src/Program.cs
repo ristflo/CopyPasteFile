@@ -26,7 +26,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
 // Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
 // that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.12.0")]
+[assembly: AssemblyVersion("1.12.1")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program
@@ -34,6 +34,10 @@ static class Program
     internal const string Name = "CopyPasteFile";
 
     internal const string Repository = "https://github.com/ristflo/CopyPasteFile";
+
+    // As in LICENSE.txt
+    internal static readonly string Company = ((AssemblyCompanyAttribute)Attribute.GetCustomAttribute(
+        Assembly.GetExecutingAssembly(), typeof(AssemblyCompanyAttribute))).Company;
 
     internal static readonly Version Version = Assembly.GetExecutingAssembly().GetName().Version;
 
@@ -117,23 +121,7 @@ static class Program
             }
             byte[] data;
             string problem;
-            used = FirstUsable(formats, delegate(ClipboardToFile conversion)
-            {
-                try
-                {
-                    return clipboard.Read(conversion.Read);
-                }
-                catch (ClipboardChangedException)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    // The failed read may have made the program supply its data, which counts as a change.
-                    clipboard = new ClipboardSnapshot();
-                    throw;
-                }
-            }, out data, out problem);
+            used = FirstUsable(formats, clipboard, out data, out problem);
             if (used == null)
             {
                 return Fail(problem == null ? "There is nothing on the clipboard that can be saved as a file."
@@ -158,6 +146,27 @@ static class Program
         }
         FormatChoice.Offer(file, used, formats, view, clipboard);
         return 0;
+    }
+
+    // All from the same copy: throws a ClipboardChangedException if another program copies something in between.
+    internal static ClipboardToFile FirstUsable(List<ClipboardToFile> formats, ClipboardSnapshot clipboard, out byte[] data, out string problem)
+    {
+        return FirstUsable(formats, delegate(ClipboardToFile conversion)
+        {
+            try
+            {
+                return clipboard.Read(conversion.Read);
+            }
+            catch (ClipboardChangedException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                clipboard.AcceptFailedRead();
+                throw;
+            }
+        }, out data, out problem);
     }
 
     // Returns the first format that can be read, or null. Those before it, which were announced but are not

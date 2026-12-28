@@ -6,7 +6,6 @@
 using System;
 using System.IO;
 using System.Text;
-using System.Windows.Forms;
 using System.Xml;
 using System.Text.RegularExpressions;
 
@@ -105,7 +104,7 @@ class DrawingToSvgFile : ClipboardToFile
     {
         foreach (string format in ClipboardFormat.Svg)
         {
-            byte[] data = ClipboardFormat.Read(format);
+            byte[] data = ClipboardFormat.Read(format, 100L << 20);
             if (data != null)
             {
                 data = TrimPadding(data);
@@ -121,12 +120,8 @@ class DrawingToSvgFile : ClipboardToFile
     // Some programs copy the drawing as the text of an .svg file. Returns null if there is no such text.
     static byte[] ReadCode()
     {
-        if (!ClipboardFormat.IsAvailable(ClipboardFormat.UnicodeText))
-        {
-            return null;
-        }
-        string text = Clipboard.GetText(TextDataFormat.UnicodeText);
-        return FromCode(DataAddress.ReadSvg(text) ?? text);
+        string text = CopiedText.Read();
+        return text == null ? null : FromCode(DataAddress.ReadSvg(text) ?? text);
     }
 
     // Inside a web page, SVG needs no namespaces, but programs cannot open a file without them.
@@ -135,19 +130,19 @@ class DrawingToSvgFile : ClipboardToFile
         var utf8 = new UTF8Encoding(false);
         byte[] data = utf8.GetBytes(code);
         string space;
-        if (!IsSvg(data, out space))
+        if (!HasSvgRoot(data, out space))
         {
             return null;
         }
         Match root = Regex.Match(code, @"\A(?:\s|\uFEFF|<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^\[>]*(?:\[.*?\]\s*)?>)*<svg", RegexOptions.Singleline);
         if (!root.Success)
         {
-            return data;
+            return IsSvg(data) ? data : null;
         }
         string missing = (space == "" ? " xmlns=\"http://www.w3.org/2000/svg\"" : "")
             + (code.Contains("xlink:") && !code.Contains("xmlns:xlink") ? " xmlns:xlink=\"http://www.w3.org/1999/xlink\"" : "");
         byte[] complete = utf8.GetBytes(code.Insert(root.Length, missing));
-        return IsSvg(complete) ? complete : data;
+        return IsSvg(complete) ? complete : IsSvg(data) ? data : null;
     }
 
     internal static byte[] TrimPadding(byte[] data)
@@ -167,29 +162,60 @@ class DrawingToSvgFile : ClipboardToFile
         return data;
     }
 
+    // The whole text has to be well-formed XML, because other programs reject it otherwise.
     internal static bool IsSvg(byte[] data)
     {
         string space;
-        return IsSvg(data, out space);
+        return HasSvgRoot(data, out space) && Xml.IsComplete(data, Xml.Options());
     }
 
-    static bool IsSvg(byte[] data, out string space)
+    static bool HasSvgRoot(byte[] data, out string space)
     {
         space = "";
-        // Only inspect the root. Illustrator can define entities in a DOCTYPE and use them for its namespaces.
-        // Nothing is loaded from outside, and the limit stops entities that expand endlessly.
-        var options = new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Parse, XmlResolver = null, MaxCharactersFromEntities = 100000
-        };
         try
         {
-            using (var reader = XmlReader.Create(new MemoryStream(data), options))
+            using (var reader = XmlReader.Create(new MemoryStream(data), Xml.Options()))
             {
                 bool isSvg = reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "svg";
                 space = reader.NamespaceURI;
                 return isSvg && (space == "" || space == "http://www.w3.org/2000/svg");
             }
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+}
+
+static class Xml
+{
+    // Illustrator can define entities in a DOCTYPE and use them for its namespaces. Nothing is loaded from outside,
+    // and the limit stops entities that expand endlessly.
+    internal static XmlReaderSettings Options()
+    {
+        return new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Parse, XmlResolver = null, MaxCharactersFromEntities = 10000000, CheckCharacters = false
+        };
+    }
+
+    // True if it can be read to the end.
+    internal static bool IsComplete(byte[] data, XmlReaderSettings options)
+    {
+        using (var stream = new MemoryStream(data))
+        using (var reader = XmlReader.Create(stream, options))
+        {
+            return IsComplete(reader);
+        }
+    }
+
+    internal static bool IsComplete(XmlReader reader)
+    {
+        try
+        {
+            while (reader.Read()) { }
+            return true;
         }
         catch (XmlException)
         {
@@ -252,14 +278,12 @@ class DrawingToDwgFile : ClipboardToFile
     // The clipboard holds only the path of a file that the program has saved for this purpose.
     internal override byte[] Read()
     {
-        byte[] data = ClipboardFormat.Read(FindFormat());
+        byte[] data = ClipboardFormat.Read(FindFormat(), 520, true);
         if (data == null)
         {
             return null;
         }
-        string path = Encoding.Unicode.GetString(data, 0, Math.Min(data.Length & ~1, 520));
-        int end = path.IndexOf('\0');
-        path = end < 0 ? path : path.Substring(0, end);
+        string path = ClipboardFormat.TextIn(data);
         if (!Regex.IsMatch(path, @"^[a-zA-Z]:\\[^:*?""<>|\x00-\x1f]+\z")
             || !File.Exists(path))
         {

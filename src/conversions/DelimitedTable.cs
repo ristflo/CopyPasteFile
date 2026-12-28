@@ -15,6 +15,30 @@ static class DelimitedTable
     // Rows of fields. A field in quotes can contain separators, line breaks and doubled quotes.
     internal static List<string[]> Split(string text, char separator, int maxRows = int.MaxValue)
     {
+        bool brokenQuote;
+        return Split(text, separator, maxRows, out brokenQuote);
+    }
+
+    // The number of columns. A conversion that fills up short rows can create far more cells than there are.
+    internal static int Columns(List<string[]> rows)
+    {
+        int columns = rows.Count == 0 ? 0 : rows.Max(delegate(string[] row) { return row.Length; });
+        CheckCells(rows.Count, columns);
+        return columns;
+    }
+
+    internal static void CheckCells(int rows, int columns)
+    {
+        if ((long)rows * columns > MaxCells)
+        {
+            throw new InvalidDataException("The table has more than one million cells.");
+        }
+    }
+
+    // brokenQuote: a field starts with a quote that does not enclose it.
+    static List<string[]> Split(string text, char separator, int maxRows, out bool brokenQuote)
+    {
+        brokenQuote = false;
         var rows = new List<string[]>();
         var row = new List<string>();
         char[] delimiters = { separator, '\r', '\n' };
@@ -26,6 +50,7 @@ static class DelimitedTable
             string field = text[i] == '"' ? Quoted(text, i, separator, out end) : null;
             if (field == null)
             {
+                brokenQuote |= text[i] == '"';
                 end = text.IndexOfAny(delimiters, i);
                 end = end < 0 ? text.Length : end;
                 field = text.Substring(i, end - i);
@@ -105,14 +130,16 @@ static class DelimitedTable
             return Split(text, separator);
         }
         char[] candidates = { ',', ';', '\t' };
-        List<List<string[]>> samples = candidates.Select(delegate(char c) { return Split(text, c, 50); }).ToList();
-        // How many rows have as many fields as the first one. None if it splits quoted fields.
-        List<int> alike = samples.ConvertAll(delegate(List<string[]> sample)
+        var samples = new List<List<string[]>>();
+        var alike = new List<int>(); // How many rows have as many fields as the first one. None if it splits quoted fields.
+        foreach (char candidate in candidates)
         {
+            bool brokenQuote;
+            List<string[]> sample = Split(text, candidate, 50, out brokenQuote);
             int fields = sample[0].Length;
-            return fields == 1 || sample.Exists(delegate(string[] r) { return r.Any(IsBrokenQuote); })
-                ? 0 : sample.Count(delegate(string[] r) { return r.Length == fields; });
-        });
+            samples.Add(sample);
+            alike.Add(fields == 1 || brokenQuote ? 0 : sample.Count(delegate(string[] r) { return r.Length == fields; }));
+        }
         // A comma can also be the decimal sign, as in 1,5;2,5, or belong to a text, as in Miller, Ann;5.
         for (int i = 1; i < candidates.Length; i++)
         {
@@ -135,11 +162,6 @@ static class DelimitedTable
             }
         }
         return Split(text, separator);
-    }
-
-    static bool IsBrokenQuote(string field)
-    {
-        return field.StartsWith("\"");
     }
 
     static bool HasNoSeparatingComma(string field)

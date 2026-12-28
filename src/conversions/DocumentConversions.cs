@@ -159,13 +159,14 @@ class MathFileToEquation : FileToClipboard
         {
             return false;
         }
-        var options = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
         try
         {
-            using (var reader = XmlReader.Create(new MemoryStream(data), options))
+            // Unlike other readers, this one accepts the names of characters that MathML defines, such as &InvisibleTimes;,
+            // without loading their definitions.
+            using (var reader = new XmlTextReader(new MemoryStream(data)) { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, EntityHandling = EntityHandling.ExpandCharEntities })
             {
                 return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "math"
-                    && (reader.NamespaceURI == "" || reader.NamespaceURI == MathNamespace);
+                    && (reader.NamespaceURI == "" || reader.NamespaceURI == MathNamespace) && Xml.IsComplete(reader);
             }
         }
         catch (XmlException)

@@ -195,7 +195,7 @@ class PictureToPngFile : ClipboardToFile
 
     internal override string Reads { get { return "A picture, or a drawing if there is neither a picture nor text"; } }
     internal override string Creates { get { return "One .png file"; } }
-    internal override string Limits { get { return "Transparency is kept only if the source provides PNG data"; } }
+    internal override string Limits { get { return "Transparency is kept only if the source provides PNG data. Up to 64 megapixels in other formats"; } }
     internal override string FileName { get { return "Image"; } }
     internal override string Extension { get { return ".png"; } }
 
@@ -369,9 +369,11 @@ static class CopiedPicture
         return ReadPng() != null ? null : ReadFile(Jpeg, IsJpeg);
     }
 
+    const long MaxSize = 256L << 20;
+
     static byte[] ReadFile(string[] names, Predicate<byte[]> isValid)
     {
-        byte[] data = names.Select<string, byte[]>(ClipboardFormat.Read).FirstOrDefault(delegate(byte[] d) { return isValid(d); });
+        byte[] data = names.Select(delegate(string name) { return ClipboardFormat.Read(name, MaxSize); }).FirstOrDefault(delegate(byte[] d) { return isValid(d); });
         if (data == null && !HasBitmap())
         {
             data = DataAddress.Read(CopiedText.Read());
@@ -391,12 +393,30 @@ static class CopiedPicture
                 return image;
             }
         }
-        foreach (string name in Jpeg.Concat(Others))
+        if (file != null)
         {
-            file = file ?? ClipboardFormat.Read(name);
+            return Decode(file);
         }
-        file = file ?? DataAddress.Read(CopiedText.Read());
-        return file != null ? Decode(file) : HasOnlyDrawing() ? DrawingToEmfFile.Draw(new DrawingToEmfFile().Read()) : null;
+        return FirstUsable(Jpeg.Concat(Others).Select(delegate(string name) { return ClipboardFormat.Read(name, MaxSize); })
+                .Concat(new[] { "" }.Select(delegate(string unused) { return DataAddress.Read(CopiedText.Read()); })))
+            ?? (HasOnlyDrawing() ? DrawingToEmfFile.Draw(new DrawingToEmfFile().Read()) : null);
+    }
+
+    // The first picture that can be decoded. Each one is only read if those before it are damaged. Null if there is none.
+    internal static Image FirstUsable(IEnumerable<byte[]> files)
+    {
+        foreach (byte[] file in files)
+        {
+            try
+            {
+                if (file != null) return Decode(file);
+            }
+            catch (Exception)
+            {
+                // The program may offer the picture in another format, too.
+            }
+        }
+        return null;
     }
 
     // The upright picture
@@ -414,18 +434,67 @@ static class CopiedPicture
             ImageFileToPicture.Turn(image, orientation);
             return image;
         }
-        ImageFileToPicture.ApplyOrientation(image);
-        return image;
+        try
+        {
+            if (!ImageFileToPicture.Fits(image.Width, image.Height))
+            {
+                throw new InvalidDataException("The picture exceeds 64 megapixels.");
+            }
+            ImageFileToPicture.ApplyOrientation(image);
+            return image;
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
     }
 
-    static bool IsPng(byte[] data)
+    // A complete file: the header, picture data and the end. The parts are not decoded, so the size does not matter.
+    internal static bool IsPng(byte[] data)
     {
-        return StartsWith(data, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+        if (!StartsWith(data, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        {
+            return false;
+        }
+        bool hasPixels = false;
+        for (long at = 8; at + 12 <= data.Length; )
+        {
+            long length = (long)data[at] << 24 | (long)data[at + 1] << 16 | (long)data[at + 2] << 8 | data[at + 3];
+            string type = Encoding.ASCII.GetString(data, (int)at + 4, 4);
+            if (at == 8 && (type != "IHDR" || length != 13) || at + 12 + length > data.Length)
+            {
+                return false;
+            }
+            if (type == "IEND")
+            {
+                return hasPixels;
+            }
+            hasPixels |= type == "IDAT" && length > 0;
+            at += 12 + length;
+        }
+        return false;
     }
 
-    static bool IsJpeg(byte[] data)
+    // With a header that can be read. One that was cut off at the end is accepted, because its first lines can still be seen.
+    internal static bool IsJpeg(byte[] data)
     {
-        return StartsWith(data, 0xFF, 0xD8, 0xFF);
+        if (!StartsWith(data, 0xFF, 0xD8, 0xFF))
+        {
+            return false;
+        }
+        try
+        {
+            using (var stream = new MemoryStream(data))
+            using (Image image = Image.FromStream(stream, false, false))
+            {
+                return image.Width > 0 && image.RawFormat.Guid == ImageFormat.Jpeg.Guid;
+            }
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     static bool StartsWith(byte[] data, params byte[] signature)

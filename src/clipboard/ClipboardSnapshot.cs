@@ -59,6 +59,22 @@ sealed class ClipboardSnapshot
         return data;
     }
 
+    // After a read that failed and before anything was saved: it may have made the program supply its data, which counts
+    // as a change. Another owner means that something else was copied, which this paste must not save.
+    internal void AcceptFailedRead()
+    {
+        if (IsCurrent)
+        {
+            return;
+        }
+        uint now = sequence();
+        if (now == 0 || source == IntPtr.Zero || owner() != source)
+        {
+            throw new ClipboardChangedException();
+        }
+        expected = now;
+    }
+
     [DllImport("user32.dll")]
     internal static extern uint GetClipboardSequenceNumber();
 

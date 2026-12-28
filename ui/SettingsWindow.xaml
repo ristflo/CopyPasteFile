@@ -209,8 +209,9 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Style="{StaticResource Glyph}" Text="&#xE946;" Foreground="{DynamicResource Accent}"
                            Margin="0,0,8,0"/>
-                <TextBlock x:Name="infoText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="48"
-                           TextTrimming="CharacterEllipsis"/>
+                <TextBox x:Name="infoText" IsReadOnly="True" Background="Transparent" BorderBrush="Transparent" Padding="2,0" MinHeight="0"
+                         VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="48" VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Problem with the settings file" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
 
@@ -282,7 +283,7 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,8,10">
+                    <StackPanel x:Name="conversionsHeader" Margin="0,0,8,10">
                         <TextBlock x:Name="conversionsTitle" Style="{StaticResource PageTitle}"/>
                         <TextBlock x:Name="conversionsHint" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
                         <TextBlock x:Name="backgroundWarning" Style="{StaticResource Warn}" Margin="0,4,0,0" Text=""/>
@@ -326,7 +327,8 @@
                             </Style>
                         </ListBox.ItemContainerStyle>
                     </ListBox>
-                    <!-- Its height is fixed, so that the list does not jump; the details of every conversion should fit. -->
+                    <!-- Its height does not depend on the conversion, so that the list does not jump; the details of every conversion should
+                         fit. In a low window, FitDetails makes it smaller. -->
                     <Border Grid.Row="3" BorderBrush="{DynamicResource Separator}" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0">
                         <ScrollViewer x:Name="details" Height="160" VerticalScrollBarVisibility="Auto" Focusable="False">
                             <ContentControl Content="{Binding SelectedItem, ElementName=conversionList}" IsTabStop="False"
@@ -425,7 +427,8 @@
                         <CheckBox x:Name="checkForUpdates">
                             <TextBlock Text="Check for updates once a day" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <CheckBox x:Name="installUpdates">
+                        <CheckBox x:Name="installUpdates" ToolTip="Needs the daily check." ToolTipService.ShowOnDisabled="True"
+                                  AutomationProperties.HelpText="Needs the daily check.">
                             <TextBlock Text="Install updates automatically" TextWrapping="Wrap"/>
                         </CheckBox>
                         <DockPanel Margin="0,6,0,0">

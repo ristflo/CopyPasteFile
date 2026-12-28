@@ -14,6 +14,7 @@ using System.Text.RegularExpressions;
 static class HtmlClipboard
 {
     internal const string FormatName = "HTML Format";
+    internal const long MaxSize = 50L << 20; // Of copied HTML, which can contain pictures as text
     internal const string StartMarker = "<!--StartFragment-->", EndMarker = "<!--EndFragment-->";
 
     // before and after surround the fragment, for example the start and end of the body.
@@ -59,11 +60,7 @@ static class HtmlClipboard
     internal static string Table(List<string[]> rows, int headerRows)
     {
         var html = new StringBuilder("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-collapse:collapse\">");
-        int columns = 0;
-        foreach (string[] row in rows)
-        {
-            columns = Math.Max(columns, row.Length);
-        }
+        int columns = DelimitedTable.Columns(rows);
         for (int r = 0; r < rows.Count; r++)
         {
             string cell = r < headerRows ? "th" : "td";
@@ -109,18 +106,14 @@ class HtmlFileToFormattedText : FileToClipboard
 
     internal override byte[] Read(string file)
     {
-        string html = TextFileToText.Decode(ReadAll(file, MaxSize));
+        string html = Decode(ReadAll(file, MaxSize));
         if (string.IsNullOrEmpty(html) || html.Trim() == "")
         {
             return null;
         }
         // The fragment is the content of the body, or the whole text if there is no body.
-        int start = BodyStart(html);
-        int end = start > 0 ? html.LastIndexOf("</body", StringComparison.OrdinalIgnoreCase) : -1;
-        if (end < start)
-        {
-            end = html.Length;
-        }
+        int start, end;
+        HtmlReader.Body(html, out start, out end);
         // The text is passed on as UTF-8, whatever encoding the file names.
         // Without a body, the declaration is at the start of the fragment.
         string head = html.Substring(0, start), fragment = html.Substring(start, end - start);
@@ -136,7 +129,7 @@ class HtmlFileToFormattedText : FileToClipboard
     {
         try
         {
-            return Regex.Replace(html, @"(<meta\b[^>]{0,200}?charset\s*=\s*[""']?)[\w-]+", "${1}utf-8",
+            return Regex.Replace(html, @"(<meta\b[^>]{0,200}?charset\s*=\s*[""']?\s*)[\w.:-]+", "${1}utf-8",
                 RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
         }
         catch (RegexMatchTimeoutException)
@@ -145,20 +138,38 @@ class HtmlFileToFormattedText : FileToClipboard
         }
     }
 
-    // The position after the opening tag of the body, or 0 if there is none.
-    static int BodyStart(string html)
+    // Like other text, but with the encoding that the page names, if it is neither marked nor UTF-8.
+    internal static string Decode(byte[] data)
     {
-        for (int at = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase); at >= 0;
-            at = html.IndexOf("<body", at + 5, StringComparison.OrdinalIgnoreCase))
+        Encoding named = data == null || TextFileToText.HasMark(data) ? null : NamedEncoding(data);
+        if (named == null || TextFileToText.IsUtf8(data))
         {
-            int next = at + 5;
-            if (next < html.Length && (html[next] == '>' || char.IsWhiteSpace(html[next]) || html[next] == '/'))
-            {
-                int close = html.IndexOf('>', next);
-                return close < 0 ? 0 : close + 1;
-            }
+            return TextFileToText.Decode(data);
         }
-        return 0;
+        string text = named.GetString(data);
+        return text.IndexOf('\0') >= 0 ? null : text;
+    }
+
+    // Null if the page names none, or one that Windows does not know.
+    static Encoding NamedEncoding(byte[] data)
+    {
+        string head = Regex.Replace(Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 4096)), @"<!--.*?(-->|\z)|<script\b.*?(</script|\z)", "",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match m = Regex.Match(head, @"<meta\b[^>]{0,200}?charset\s*=\s*[""']?\s*([\w.:-]+)", RegexOptions.IgnoreCase);
+        string name = m.Groups[1].Value.ToLowerInvariant();
+        if (!m.Success || name.StartsWith("utf-"))
+        {
+            return null; // Not UTF-16 or UTF-7 either, or the declaration could not have been read.
+        }
+        try
+        {
+            // Browsers read these two as Windows does, which has more characters.
+            return Encoding.GetEncoding(name == "iso-8859-1" || name == "us-ascii" ? "windows-1252" : name);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 }
 
@@ -404,6 +415,7 @@ static class Markdown
                 for (i += 2; i < end && lines[i].Contains("|") && lines[i].Trim() != ""; i++)
                 {
                     rows.Add(Cells(lines[i]));
+                    DelimitedTable.CheckCells(rows.Count, rows[0].Length);
                 }
                 var formatted = rows.ConvertAll(delegate(string[] row) { return Array.ConvertAll(row, Inline); });
                 html.Append(TableWithMarkup(formatted));
@@ -475,11 +487,13 @@ static class Markdown
         for (int i = 0; i < lines.Count; i++)
         {
             string line = lines[i];
-            bool hardBreak = line.EndsWith("  ") || line.EndsWith("\\");
-            html.Append(Inline(line.Trim().TrimEnd('\\')));
-            if (i < lines.Count - 1)
+            bool isLast = i == lines.Count - 1;
+            // A pair of backslashes is one that is meant as such. A single one at the end breaks the line.
+            bool slash = !isLast && (line.Length - line.TrimEnd('\\').Length) % 2 == 1;
+            html.Append(Inline((slash ? line.Substring(0, line.Length - 1) : line).Trim()));
+            if (!isLast)
             {
-                html.Append(hardBreak ? "<br>" : " ");
+                html.Append(slash || line.EndsWith("  ") ? "<br>" : " ");
             }
         }
         html.Append("</p>");

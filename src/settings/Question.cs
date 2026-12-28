@@ -12,11 +12,11 @@ static class Question
         return Show(owner, question, text, new[] { action, keep }, 1, null, ref check) == 0;
     }
 
-    // Returns the index of the button, or -1 if the dialog was closed. The first button is the default. check is
+    // Returns the index of the button, or -1 if the dialog was closed. standard is the button that Enter chooses. check is
     // whether the box with the text checkText is ticked.
-    internal static int Choose(IntPtr owner, string question, string text, string[] choices, string checkText, ref bool check)
+    internal static int Choose(IntPtr owner, string question, string text, string[] choices, int standard, string checkText, ref bool check)
     {
-        return Show(owner, question, text, choices, 0, checkText, ref check);
+        return Show(owner, question, text, choices, standard, checkText, ref check);
     }
 
     static int Show(IntPtr owner, string question, string text, string[] choices, int standard, string checkText, ref bool check)

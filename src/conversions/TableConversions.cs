@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Windows.Forms;
 
 class CsvFileToCells : FileToClipboard
 {
@@ -100,7 +99,7 @@ class CellsToCsvFile : ClipboardToFile
         {
             return null;
         }
-        string html = HtmlReader.Fragment(ClipboardFormat.Read(HtmlClipboard.FormatName));
+        string html = HtmlReader.Fragment(ClipboardFormat.Read(HtmlClipboard.FormatName, HtmlClipboard.MaxSize));
         // Only if the table is what was copied, not a layout table around a picture or a few lines of text.
         return html == null || html.IndexOf("<table", StringComparison.OrdinalIgnoreCase) < 0 || !HtmlReader.FirstTableIsMain(html)
             ? null : HtmlReader.FirstTable(html);
@@ -134,8 +133,8 @@ class CellsToCsvFile : ClipboardToFile
         List<string[]> rows;
         if (ClipboardFormat.IsAvailable("Csv"))
         {
-            string text = Clipboard.GetText(TextDataFormat.UnicodeText);
-            rows = text == "" ? null : DelimitedTable.Split(text, '\t');
+            string text = ClipboardFormat.ReadText(200000000);
+            rows = text == null ? null : DelimitedTable.Split(text, '\t');
         }
         else
         {

@@ -33,40 +33,52 @@ static class Grasshopper
     // Gives the main node another name. Returns null if the text is not complete or has no such node.
     internal static string Rename(string xml, string from, string to)
     {
-        if (xml == null || !HasNode(xml, from))
-        {
-            return null;
-        }
-        // Texts inside the XML cannot contain <, so the first match is the node.
-        int start = xml.IndexOf(Node(from), StringComparison.Ordinal);
-        return start < 0 ? null : xml.Substring(0, start) + Node(to) + xml.Substring(start + Node(from).Length);
+        int start = xml == null ? -1 : NameOfNode(xml, from);
+        return start < 0 ? null : xml.Substring(0, start) + to + xml.Substring(start + from.Length);
     }
 
-    static bool HasNode(string xml, string name)
+    // The position of the name in <Archive><chunks><chunk name="...">, or -1.
+    static int NameOfNode(string xml, string name)
     {
         var options = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, CheckCharacters = false };
-        bool found = false;
+        int line = 0, column = 0;
         try
         {
             using (var reader = XmlReader.Create(new StringReader(xml), options))
             {
                 if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != "Archive")
                 {
-                    return false;
+                    return -1;
                 }
                 while (reader.Read()) // To the end, so that a text that was cut off is noticed
                 {
-                    // <Archive><chunks><chunk name="...">
-                    found |= reader.Depth == 2 && reader.NodeType == XmlNodeType.Element && reader.LocalName == "chunk"
-                        && reader.GetAttribute("name") == name;
+                    if (line == 0 && reader.Depth == 2 && reader.NodeType == XmlNodeType.Element && reader.LocalName == "chunk"
+                        && reader.GetAttribute("name") == name)
+                    {
+                        reader.MoveToAttribute("name");
+                        line = ((IXmlLineInfo)reader).LineNumber;
+                        column = ((IXmlLineInfo)reader).LinePosition;
+                        reader.MoveToElement();
+                    }
                 }
             }
         }
         catch (XmlException)
         {
-            return false;
+            return -1;
         }
-        return found;
+        if (line == 0)
+        {
+            return -1;
+        }
+        int at = 0;
+        for (int l = 1; l < line; l++)
+        {
+            at = xml.IndexOfAny(new[] { '\r', '\n' }, at);
+            at += xml[at] == '\r' && at + 1 < xml.Length && xml[at + 1] == '\n' ? 2 : 1;
+        }
+        at = xml.IndexOfAny(new[] { '"', '\'' }, at + column - 1) + 1;
+        return string.CompareOrdinal(xml, at, name, 0, name.Length) == 0 ? at : -1;
     }
 
     // The XML of a .gh file, or null if Rhino is not installed.

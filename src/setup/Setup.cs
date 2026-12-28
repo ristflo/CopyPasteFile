@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 static class Setup
 {
-    const string Background = "Paste with Ctrl+V, and paste copied files into other programs (runs in the notification area)";
+    const string Background = "When installing: also paste with Ctrl+V, and paste copied files into other programs (runs in the notification area)";
 
     // A start without arguments, such as by a double click on the unpacked program.
     internal static int Start()
@@ -19,8 +19,8 @@ static class Setup
         bool background = true;
         int choice = Question.Choose(IntPtr.Zero, "Install CopyPasteFile for this user?",
             "Installing copies it to your own programs folder, adds Paste as file to the menu of folders and needs no administrator rights. "
-                + "Settings of an installed version are kept.",
-            new[] { "Install (recommended)", "Run from this folder" }, Background, ref background);
+                + "Settings of an installed version are kept.\n\nIf you run it from this folder, you can turn on pasting with Ctrl+V later in the settings, under App.",
+            new[] { "Install (recommended)", "Run from this folder" }, 0, Background, ref background);
         if (choice == 0)
         {
             return Install(background);
@@ -73,11 +73,21 @@ static class Setup
         if (installation.IsInstalled(Program.ExePath)) throw new InvalidOperationException("This copy is installed already.");
         background |= BackgroundProgram.StartsAtSignIn;
         bool wasRunning = BackgroundProgram.IsRunning;
+        string running = Array.Find(new[] { installation.InstalledExe, Program.ExePath }, BackgroundProgram.RunsFrom);
         if (wasRunning && !BackgroundProgram.Stop())
         {
             throw new InvalidOperationException("The background program is busy. Finish the paste or exit it from its icon, then try again.");
         }
-        string installed = installation.Install(Program.ExePath);
+        string installed;
+        try
+        {
+            using (Updater.Exclusive()) installed = installation.Install(Program.ExePath);
+        }
+        catch
+        {
+            if (wasRunning && running != null && File.Exists(running)) Updater.Start(running, "/hotkey");
+            throw;
+        }
         if (background) BackgroundProgram.SetStartup(Microsoft.Win32.Registry.CurrentUser, installed, true);
         if (background || wasRunning) Updater.Start(installed, "/hotkey");
         return installed;
@@ -96,8 +106,8 @@ static class Setup
         }
         bool withSettings = false;
         if (Question.Choose(owner, isInstalled ? "Uninstall CopyPasteFile?" : "Delete this copy of CopyPasteFile?",
-            "Its files in " + folder + " are deleted, and nothing else there.",
-            new[] { isInstalled ? "Uninstall" : "Delete", "Cancel" }, "Delete my settings, too", ref withSettings) != 0)
+            "Its files in " + folder + " are deleted. Files that may belong to something else stay.",
+            new[] { isInstalled ? "Uninstall" : "Delete", "Cancel" }, 1, "Delete my settings, too", ref withSettings) != 0)
         {
             return false;
         }
@@ -114,8 +124,11 @@ static class Setup
                 return false;
             }
             // The script first: if it cannot be started, the program is still registered.
-            CleanupScript.Start(installation.PlanRemoval(Program.ExePath, withSettings));
-            installation.Unregister(Program.ExePath);
+            using (Updater.Exclusive())
+            {
+                CleanupScript.Start(installation.PlanRemoval(Program.ExePath, withSettings));
+                installation.Unregister(Program.ExePath);
+            }
         }
         catch (Exception e)
         {

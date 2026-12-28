@@ -8,7 +8,7 @@ CopyPasteFile adds **Paste as file** to the menu you get when you right-click a 
 | Components in Grasshopper | .gh, .ghx |
 | Artwork in Illustrator | .svg, .pdf, .png or .jpg |
 | Cells in Excel | .csv, .tsv, .md, .png, .jpg or .txt; also .xml with formulas and .tex |
-| Text in a browser, Word, Outlook or OneNote | .md, .html, .rtf (Word and Outlook) or .txt; the first table also as .csv |
+| Text in a browser, Word, Outlook or OneNote | .md, .html, .rtf (Word and Outlook) or .txt; also as .csv if it is mainly a table |
 | Equation in Word, PowerPoint or OneNote | .mml |
 | Image, also as text such as `data:image/png;base64,…` | .png or .jpg; also .tif |
 | Chart or shape in Office or Visio | .png or .jpg; also .emf |
@@ -30,7 +30,7 @@ Download `CopyPasteFile-<version>-win-portable.zip` from the [releases](https://
 
 On the first start CopyPasteFile asks how to run:
 
-- **Install (recommended)** copies the program and its documents to `%LOCALAPPDATA%\Programs\CopyPasteFile`, adds **Paste as file** to the menu of folders, a Start-menu entry and an entry in Windows Settings > Apps > Installed apps, and needs no administrator rights. It then offers to delete the copy you started, and opens the settings. If the box about Ctrl+V is ticked, the background program starts now and at every sign-in. Installing over an older version keeps its settings.
+- **Install (recommended)** copies the program and its documents to `%LOCALAPPDATA%\Programs\CopyPasteFile`, adds **Paste as file** to the menu of folders, a Start-menu entry and an entry in Windows Settings > Apps > Installed apps, and needs no administrator rights. It then offers to delete the copy you started, and opens the settings. If the box about Ctrl+V is ticked, the background program starts now and at every sign-in. Installing over an older version keeps its settings. If the installation fails, the previous version is put back.
 - **Run from this folder** is remembered. The menu entry is not added then, but the background program can be turned on. **Install for this user** on the page App of the settings installs it later.
 
 With the default Windows 11 menu, **Paste as file** is under **Show more options** (or Shift+F10).
@@ -41,15 +41,15 @@ While the background program runs, CopyPasteFile checks GitHub for a new version
 
 When there is a new version, a small window in the corner of the screen offers **Download and install**, **Skip this version** and **Remind me later**. It waits until no program fills the screen and doesn't take the keyboard focus. **Remind me later**, or closing the window, asks again at the next daily check. A skipped version is not offered again, but a newer one is. The page App shows the new version with **Install now**, **Release notes** and **Skip this version**.
 
-With **Install updates automatically** (off by default) a new version is installed without asking, as soon as nothing is being pasted and the settings are closed.
+With **Install updates automatically** (off by default, and only together with the daily check) a new version is installed without asking, as soon as nothing is being pasted and the settings are closed.
 
-An update downloads the release's zip into the folder `updates` next to the program and checks it against the release's `.sha256` file and that the program in it is CopyPasteFile in the release's version. Only then is the program replaced: the running one is renamed to `CopyPasteFile.exe.old`, the new one starts and deletes the old one and the download. If anything doesn't match, nothing is installed.
+An update downloads the release's zip into the folder `updates` next to the program and checks it against the release's `.sha256` file and that the program in it is CopyPasteFile in the release's version. Only then is the program replaced: the running one is renamed to `CopyPasteFile.exe.old`, the new one starts and deletes the old one and the download. If anything doesn't match, nothing is installed. If the new version can't be started, the previous one is put back.
 
 Version 1.8 and older don't check for updates. Install the new version over them once.
 
 ### Uninstall
 
-Remove an installed copy in Windows Settings > Apps > Installed apps, or with **Uninstall…** on the page App. A copy that runs from its own folder has **Delete this copy…** there instead. Both ask first, and whether to delete your settings, too. Only CopyPasteFile's own files are deleted, each by its name, and a folder only if it is CopyPasteFile's own and nothing else is left in it.
+Remove an installed copy in Windows Settings > Apps > Installed apps, or with **Uninstall…** on the page App. A copy that runs from its own folder has **Delete this copy…** there instead. Both ask first, and whether to delete your settings, too. Only CopyPasteFile's own files are deleted, each by its name, and a folder only if it is CopyPasteFile's own and nothing else is left in it. When you delete a copy that runs from its own folder, a README, license or `conversions.ini` there that seems to belong to another program stays.
 
 ## Build
 
@@ -87,13 +87,13 @@ New files are called `<type> <date> <time>`, for example `Image 2026-12-31 23-59
 | `{type}` | the kind of content, such as Image, Table or Rhino |
 | `{date}`, `{time}` | the date and time of pasting, as `2026-12-31` and `23-59-59` |
 | `{program}` | the program in which it was copied, with its name in the settings |
-| `{text}` | the beginning of the copied text, up to 50 characters of its first line |
+| `{text}` | the beginning of the copied text, up to 50 characters of its first line with words, without list marks and most code |
 | `{folder}` | the name of the folder in which the file is saved |
 | `{n}` | the lowest number for which the folder has no file with this name, whatever its type |
 
 For example, `{date:yyMMdd} {text}` gives `261231 Meeting notes.md`, and `{folder} {n:000}` gives `Site 001.png`, `Site 002.png` and so on. The date and the time take the [custom formats of .NET](https://learn.microsoft.com/dotnet/standard/base-types/custom-date-and-time-format-strings), and `{n}` zeros for its length.
 
-A part that is not known, such as the text of a copied picture, is left out together with the separator before it. Characters that a file name can't contain become spaces. If nothing is left, the default name is used. If a file with the same name and type exists, the new one gets a number, such as `(2)`.
+A part that is not known, such as the text of a copied picture, is left out together with the separator before it. Characters that a file name can't contain become spaces. If nothing is left, the default name is used. A name that is too long for Windows is cut off at the end. If a file with the same name and type exists, the new one gets a number, such as `(2)`.
 
 ### Paste with Ctrl+V
 
@@ -127,7 +127,7 @@ Pictures with transparent areas are offered in two forms: as PNG, which keeps th
 
 To paste a Grasshopper file, press Ctrl+V in the Grasshopper window, not in the model. The components are added to the open definition. Definitions of Grasshopper 2 are not supported.
 
-In a .csv file, the separator can be a comma, a semicolon or a tab. Decimal commas, as in `1,5;2,5`, are recognized. A .tsv file uses tabs. An explicit `sep=` line takes precedence. Numbers with leading zeros and numbers with more than 15 digits stay text when pasted into Excel. Exporting up to one million cells to CSV preserves the displayed values. When opening a CSV, spreadsheet programs may interpret values beginning with `=` as formulas.
+In a .csv file, the separator can be a comma, a semicolon or a tab. Decimal commas, as in `1,5;2,5`, are recognized. A .tsv file uses tabs. An explicit `sep=` line takes precedence. Text files, including .csv and .html, are read in the encoding that a mark at their start tells, or else as UTF-8 or, if they are not valid UTF-8, in the encoding of Windows. An .html file can also name its encoding itself. Numbers with leading zeros and numbers with more than 15 digits stay text when pasted into Excel. Exporting up to one million cells to CSV preserves the displayed values. When opening a CSV, spreadsheet programs may interpret values beginning with `=` as formulas.
 
 ### Pause or exit
 
@@ -139,7 +139,7 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
 
 - **Paste to file** lists the conversions that save the clipboard as a file, **Copy from file** those that paste the contents of a copied file into a program. Turn each one on or off with its check box. Select a conversion to see below the list what it does, its limits and its programs; **Change…** chooses those.
   - **File name** on **Paste to file** is how all new files are named; see [Names of new files](#names-of-new-files).
-  - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. **menu only** marks the formats that Ctrl+V does not save.
+  - On **Paste to file**, the first format that fits is saved, so the order matters: drag a row, or press Alt+Up or Alt+Down. Escape cancels the dragging. **menu only** marks the formats that Ctrl+V does not save.
   - **Copy from file** is grouped by the kind of content. Its order makes no difference.
 - **A page for each program** shows the conversions that are ticked or usual for it: which save something copied in it, and which paste a file into it. Explorer's page starts with the files saved and copied there. Conversions chosen for **Every program** are named below and changed on that page. Everything else is under **More conversions**. A conversion that is ticked but off has a link to turn it on, for all its programs.
 - **Executables**, on the page of a program, lists the program files the name stands for. Each can be turned on or off:
@@ -152,7 +152,7 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
 
 The sidebar lists only the programs that Windows finds on this computer. The others stay in the settings; the link above **Add program** shows them.
 
-Changes apply as soon as you save. The window stays open. They are stored in `%LOCALAPPDATA%\Programs\CopyPasteFile\conversions.ini`, which you can also edit by hand:
+Changes apply as soon as you save. The window stays open. They are stored in `conversions.ini` next to the program, for an installed copy in `%LOCALAPPDATA%\Programs\CopyPasteFile`. The page App shows the path. You can also edit the file by hand:
 
 ```ini
 [File names]
@@ -211,7 +211,7 @@ Text files are those with the extensions .txt, .md, .log, .csv, .tsv, .json, .xm
 | .svg, .pdf | A drawing copied in Rhino or Illustrator |
 | .dwg | A drawing copied in Rhino |
 | .emf ¹ | A drawing copied in Excel, PowerPoint, Word or Visio |
-| .csv | Excel cells, or a table copied in a browser, Word or OneNote |
+| .csv | Excel cells, or a table copied in a browser, Word or OneNote, if at least 80% of the copied text is in it |
 | .tsv | Excel cells |
 | .xml ¹ (spreadsheet), .tex ¹ (table) | Excel cells |
 | .mml | An equation copied in Word, PowerPoint or OneNote |
@@ -260,6 +260,7 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 
 - The conversions to Office programs, Adobe programs, browsers and KiCad have only been tested without these programs. If a program ignores the added contents, it pastes as before.
 - Large files can take a moment to prepare. The background program skips images above 256 MB or 64 megapixels and tables above 20 MB, one million cells or 64 million characters of spreadsheet XML. JPEG export also has a 64 megapixel limit. DWG export reads up to 500 MB from a drive-letter path supplied by the drawing program.
+- Copied data is skipped if it is larger than 500 MB, or 256 MB for a picture file, 128 MB for spreadsheet XML, 100 MB for a drawing or .rtf, 50 MB for formatted text, 200 million characters for a .txt file, and 20 million for other files made from text. A table with more than one million cells, and formatted text that is too large for Markdown, are not saved, instead of saving only a part.
 - Grasshopper files are converted with the library `GH_IO.dll` of the Rhino version installed on this computer. Without Rhino, only .ghx files can be used and created. Tested with the copy and paste functions of Grasshopper in Rhino 8 and 9, but not yet by hand in its window.
 - Transparency is kept in a new file if the source program puts PNG data on the clipboard, as browsers usually do.
 - A .jpg file is smaller than a .png file, but has no transparency, and text and lines get slightly blurred.
@@ -287,7 +288,7 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 | A copied file is not pasted into a program | The page App names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
 | Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. If it copies SVG code as text, use the menu entry instead of Ctrl+V. |
 | The settings report a mistake in `conversions.ini` | Correct the line it names, or save in the settings to replace the file. |
-| An update failed | The page App says why. Nothing was changed. Download the new version from the release page, start it and choose **Install**. |
+| An update failed | The page App says why. The previous version goes on working. Try again, or download the new version from the release page, start it and choose **Install**. If the message names a `CopyPasteFile.exe.old`, that is the previous version; see the next row. |
 | CopyPasteFile doesn't start after an update | Rename `CopyPasteFile.exe.old` back to `CopyPasteFile.exe`, if it is still there, or install the release again. |
 
 ## Development

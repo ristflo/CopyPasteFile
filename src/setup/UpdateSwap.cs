@@ -10,10 +10,12 @@ static class UpdateSwap
 {
     internal const string OldSuffix = ".old";
 
-    internal static void Apply(string exe, string prepared, bool installFolder)
+    internal static void Apply(string exe, string prepared)
     {
-        string folder = Path.GetDirectoryName(exe), old = exe + OldSuffix;
-        List<string> documents = AppFiles.Documents(folder, installFolder); // Decided before anything moves
+        string old = exe + OldSuffix;
+        // Without the program, the old file is the only copy, which a second update at the same time must not delete.
+        if (!File.Exists(exe)) throw new FileNotFoundException(exe + " is missing. Another update may be running.");
+        if (!File.Exists(Path.Combine(prepared, AppFiles.Exe))) throw new FileNotFoundException("The downloaded files are missing.");
         File.Delete(old);
         File.Move(exe, old);
         try
@@ -25,6 +27,12 @@ static class UpdateSwap
             File.Move(old, exe);
             throw;
         }
+    }
+
+    // After the new program has started, so that there is nothing to undo.
+    internal static void PublishDocuments(string folder, string prepared, bool installFolder)
+    {
+        List<string> documents = AppFiles.Documents(folder, installFolder);
         foreach (string name in new[] { AppFiles.Readme, AppFiles.License })
         {
             string target = Path.Combine(folder, name);
@@ -41,10 +49,20 @@ static class UpdateSwap
     // If the new program could not be started
     internal static void Undo(string exe)
     {
-        if (File.Exists(exe + OldSuffix))
+        string old = exe + OldSuffix;
+        if (!File.Exists(old))
+        {
+            return;
+        }
+        try
         {
             File.Delete(exe);
-            File.Move(exe + OldSuffix, exe);
+            File.Move(old, exe);
+        }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            throw new IOException("The previous version could not be put back. It is still there as " + old + ".", e);
         }
     }
 
@@ -59,6 +77,21 @@ static class UpdateSwap
         var files = new List<string>();
         var folders = new List<string>();
         AppFiles.Downloads(dataFolder, files, folders);
+        Remove(files, folders);
+    }
+
+    // Only what belongs to this download; another one may be running.
+    internal static void CleanUpDownload(string prepared)
+    {
+        var files = new List<string>();
+        var folders = new List<string>();
+        AppFiles.Download(prepared, files, folders);
+        folders.Add(Path.GetDirectoryName(prepared));
+        Remove(files, folders);
+    }
+
+    static void Remove(List<string> files, List<string> folders)
+    {
         files.ForEach(TryDelete);
         foreach (string folder in folders)
         {

@@ -41,7 +41,6 @@
     <SolidColorBrush x:Key="InputBorderHover" Color="#5F5F5F"/>
 
     <!-- Navigation and list rows -->
-    <SolidColorBrush x:Key="NavHover" Color="#EAEAEA"/>
     <SolidColorBrush x:Key="NavSelected" Color="#E3E3E3"/>
 
     <!-- Scroll bars -->

@@ -31,6 +31,7 @@ class PasteHotkey : NativeWindow
     readonly IntPtr foregroundHook;
     readonly MenuItem pause;
     readonly System.Windows.Forms.Timer updates; // For the daily check
+    readonly System.Windows.Forms.Timer keyReleased; // Takes over Ctrl+V once V is no longer held down
     bool registered;
     bool taken; // Another program has reserved Ctrl+V.
     bool busy;
@@ -125,6 +126,15 @@ class PasteHotkey : NativeWindow
                 OpenSettings();
             }
         };
+        keyReleased = new System.Windows.Forms.Timer { Interval = 50 };
+        keyReleased.Tick += delegate
+        {
+            if (GetAsyncKeyState(Keys.V) >= 0)
+            {
+                keyReleased.Stop();
+                Update(Program.GetForegroundWindow());
+            }
+        };
         updates = new System.Windows.Forms.Timer { Interval = (int)Updater.FirstCheck.TotalMilliseconds };
         updates.Tick += delegate
         {
@@ -198,12 +208,13 @@ class PasteHotkey : NativeWindow
     void ShutDown()
     {
         updates.Dispose();
+        keyReleased.Dispose();
         copiedFile.Cancel();
         status.Dispose();
         SystemEvents.UserPreferenceChanged -= PreferencesChanged;
         UnhookWinEvent(foregroundHook);
         RemoveClipboardFormatListener(Handle);
-        if (registered) UnregisterHotKey(Handle, HotkeyId);
+        Release();
         Icon image = icon.Icon;
         icon.Dispose();
         image.Dispose();
@@ -247,8 +258,12 @@ class PasteHotkey : NativeWindow
     void Update(IntPtr activeWindow)
     {
         ReloadSettings();
-        bool wanted = !pause.Checked && IsExplorer(activeWindow) && ClipboardNeedsUs();
-        if (wanted && !registered)
+        bool wanted = !pause.Checked && !busy && IsExplorer(activeWindow) && ClipboardNeedsUs();
+        if (wanted && !registered && GetAsyncKeyState(Keys.V) < 0)
+        {
+            keyReleased.Start(); // Otherwise the key that is still held down could paste again.
+        }
+        else if (wanted && !registered)
         {
             const uint Control = 0x2, NoRepeat = 0x4000;
             registered = RegisterHotKey(Handle, HotkeyId, Control | NoRepeat, (uint)Keys.V);
@@ -258,10 +273,9 @@ class PasteHotkey : NativeWindow
                 ShowProblem(taken ? "Ctrl+V does not work in Explorer, because another program has reserved it. Paste as file in the menu still works." : "");
             }
         }
-        else if (!wanted && registered)
+        else if (!wanted)
         {
-            UnregisterHotKey(Handle, HotkeyId);
-            registered = false;
+            Release();
         }
         copiedFile.Cancel();
         if (!pause.Checked)
@@ -277,6 +291,12 @@ class PasteHotkey : NativeWindow
         }
     }
 
+    void Release()
+    {
+        if (registered) UnregisterHotKey(Handle, HotkeyId);
+        registered = false;
+    }
+
     void Paste()
     {
         if (busy || !registered || pause.Checked || !ClipboardNeedsUs())
@@ -284,6 +304,7 @@ class PasteHotkey : NativeWindow
             return; // Ignore reentrant or stale hotkey messages.
         }
         busy = true;
+        Release(); // Saving can take a while, and Ctrl+V has to work in other programs meanwhile.
         try
         {
             PasteIntoFocusedView();
@@ -295,6 +316,7 @@ class PasteHotkey : NativeWindow
         finally
         {
             busy = false;
+            Update(Program.GetForegroundWindow());
         }
         // Release the references to Explorer's objects now; the next collection may be days away.
         GC.Collect();
@@ -489,6 +511,10 @@ class PasteHotkey : NativeWindow
 
     [DllImport("user32.dll")]
     static extern bool UnregisterHotKey(IntPtr window, int id);
+
+    // Negative while the key is held down
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(Keys key);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetClassName(IntPtr window, StringBuilder name, int size);

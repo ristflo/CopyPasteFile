@@ -7,7 +7,7 @@ static class ActiveRules
 {
     static List<Rule> rules = new List<Rule>();
     static List<ProgramEntry> programs = new List<ProgramEntry>();
-    static DateTime fileTime;
+    static string fileState;
 
     // For the names of new files
     internal static string NameTemplate = FileNames.Default;
@@ -15,18 +15,25 @@ static class ActiveRules
     // Throws a FormatException if there is a mistake in the settings, and then keeps the old rules.
     internal static void Load()
     {
-        DateTime observed = File.GetLastWriteTimeUtc(Settings.FilePath);
+        string observed = StateOfFile();
         Settings settings = Settings.Load();
         rules = settings.Rules.FindAll(delegate(Rule rule) { return rule.Active; });
         programs = settings.Programs;
         NameTemplate = settings.NameTemplate;
-        fileTime = observed;
+        fileState = observed;
     }
 
     // True if the settings file has changed since the last call of Load.
     internal static bool AreOutdated()
     {
-        return File.GetLastWriteTimeUtc(Settings.FilePath) != fileTime;
+        return StateOfFile() != fileState;
+    }
+
+    // With the length, because a file that was restored from a backup can have the same time.
+    static string StateOfFile()
+    {
+        var file = new FileInfo(Settings.FilePath);
+        return file.Exists ? file.LastWriteTimeUtc.Ticks + " " + file.Length : "";
     }
 
     // The conversions that can save what is on the clipboard now, in the order of the settings.

@@ -249,6 +249,20 @@ class Settings
         return settings;
     }
 
+    // Whether the text of a conversions.ini belongs to this program: it can be read and has a section of it.
+    internal static bool IsSettings(string text)
+    {
+        try
+        {
+            Read(text);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+        return text.Split('\n').Any(delegate(string line) { return line.TrimStart().StartsWith("["); }); // Read knows all sections.
+    }
+
     // Saves everything or nothing.
     internal void Save(string original)
     {
@@ -427,7 +441,7 @@ class Settings
             }
             catch (FormatException e)
             {
-                throw new FormatException("Line " + (i + 1) + ": " + line + "\n" + e.Message);
+                throw new FormatException("Line " + (i + 1) + ": " + (line.Length > 80 ? line.Substring(0, 80) + "\u2026" : line) + "\n" + e.Message);
             }
         }
         CheckComplete(rule, seen, sectionLine);

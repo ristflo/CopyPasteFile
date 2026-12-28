@@ -14,6 +14,9 @@ sealed class PastedFile
 
     internal string FilePath { get; private set; }
 
+    // The previous file, if it could not be deleted after Convert. Null otherwise.
+    internal string Leftover { get; private set; }
+
     PastedFile(FileStream stream, byte[] data, bool track)
     {
         if (track && GetFileInformationByHandle(stream.SafeFileHandle, out identity)
@@ -75,25 +78,38 @@ sealed class PastedFile
             result = new PastedFile(stream, data, track);
         }))
         {
+            string leftover = null;
             result.FilePath = original == null
                 ? PublishNew(staged.FilePath, folder, name, extension)
-                : original.Switch(staged.FilePath, oldPath, folder, name, extension);
+                : original.Switch(staged.FilePath, oldPath, folder, name, extension, out leftover);
+            result.Leftover = leftover;
             return result;
         }
     }
 
-    string Switch(string staged, string oldPath, string folder, string name, string extension)
+    string Switch(string staged, string oldPath, string folder, string name, string extension, out string leftover)
     {
+        leftover = null;
         const string changed = "The pasted file was changed or replaced. Its contents were left alone.";
         if (!Matches(oldPath))
         {
             throw new IOException(changed);
         }
+        if ((File.GetAttributes(oldPath) & FileAttributes.ReadOnly) != 0)
+        {
+            throw new IOException("The pasted file is write-protected now.");
+        }
 
         // Claim the old name by moving the file aside. Verify what we actually
         // moved before deleting it. This also works for an Explorer rename
         // where oldPath already has the requested extension.
-        string backup = Path.Combine(folder, Path.GetRandomFileName());
+        // The name tells what the file is, should it ever be left behind.
+        string random = Path.GetRandomFileName();
+        string backup = Path.Combine(folder, "Previous " + Path.GetFileNameWithoutExtension(random) + Path.GetExtension(oldPath));
+        if (backup.Length >= 260)
+        {
+            backup = Path.Combine(folder, random);
+        }
         File.Move(oldPath, backup);
         string published;
         try
@@ -110,13 +126,30 @@ sealed class PastedFile
             {
                 File.Move(backup, oldPath);
             }
-            catch (IOException e)
+            catch (Exception e)
             {
                 throw new IOException("The previous file is still available at " + backup, e);
             }
             throw;
         }
-        File.Delete(backup);
+        try
+        {
+            File.Delete(backup);
+        }
+        catch (Exception)
+        {
+            // For example open in another program now. The new file is complete, so both stay.
+            leftover = backup;
+            try
+            {
+                File.Move(backup, oldPath);
+                leftover = oldPath;
+            }
+            catch (Exception)
+            {
+                // The old name is taken, or the file cannot be moved either.
+            }
+        }
         return published;
     }
 

@@ -79,9 +79,35 @@ abstract class FileToClipboard : Conversion
         return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
-    // Returns null if the file is too large.
+    // What was read last, while several conversions read the same file
+    [ThreadStatic] static bool sharing;
+    [ThreadStatic] static string sharedFile;
+    [ThreadStatic] static byte[] sharedData;
+
+    // Runs work in which ReadAll reads a file only once, so that all conversions get the same contents, even if a
+    // program saves the file in between.
+    internal static void ReadingOnce(Action work)
+    {
+        sharing = true;
+        try
+        {
+            work();
+        }
+        finally
+        {
+            sharing = false;
+            sharedFile = null;
+            sharedData = null;
+        }
+    }
+
+    // Returns null if the file is too large. The caller must not change the data.
     internal static byte[] ReadAll(string file, long maxSize)
     {
+        if (sharing && sharedFile == file)
+        {
+            return sharedData.Length > maxSize ? null : sharedData;
+        }
         using (FileStream stream = OpenShared(file))
         using (var reader = new BinaryReader(stream))
         {
@@ -91,7 +117,16 @@ abstract class FileToClipboard : Conversion
                 return null;
             }
             byte[] data = reader.ReadBytes((int)length);
-            return data.Length == length && stream.Length == length ? data : null;
+            if (data.Length != length || stream.Length != length)
+            {
+                return null;
+            }
+            if (sharing)
+            {
+                sharedFile = file;
+                sharedData = data;
+            }
+            return data;
         }
     }
 }

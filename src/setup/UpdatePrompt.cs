@@ -69,7 +69,7 @@ class UpdatePrompt
             string problem = null;
             try
             {
-                Updater.InstallWhenIdle(new ReleaseSource().Prepare(release, ProgramState.Folder));
+                Updater.InstallWhenIdle(new ReleaseSource().Prepare(release, ProgramState.Folder), delegate { return true; });
             }
             catch (Exception e)
             {
@@ -87,7 +87,7 @@ class UpdatePrompt
                 install.Content = "Try again";
             }));
         });
-        thread.IsBackground = true; // Closing the window ends the download.
+        thread.IsBackground = true; // Closing the window ends the download, but not the installation itself.
         thread.Start();
     }
 }

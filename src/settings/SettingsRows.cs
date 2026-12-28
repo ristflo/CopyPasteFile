@@ -390,7 +390,11 @@ class ExecutableRow : SettingsRow
 
     public string State
     {
-        get { return Executable.Folder != "" && !System.IO.File.Exists(Executable.FullPath) ? "not found" : Executable.Enabled ? "" : "off"; }
+        get
+        {
+            bool isMissing = Executable.Folder != "" && !ProgramFinder.IsOnServer(Executable.Folder) && !System.IO.File.Exists(Executable.FullPath);
+            return isMissing ? "not found" : Executable.Enabled ? "" : "off";
+        }
     }
 
     public string Help { get { return Executable.ToString(); } }

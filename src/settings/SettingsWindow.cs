@@ -158,10 +158,31 @@ class SettingsWindow : IConversionEditor
         Find<TextBox>("settingsPath").Text = Settings.FilePath;
         conversionList.ItemsSource = conversionRows;
 
+        FitTo(SystemParameters.WorkArea.Size);
+        Find<Grid>("conversionsPage").SizeChanged += delegate { FitDetails(); };
+        Find<StackPanel>("conversionsHeader").SizeChanged += delegate { FitDetails(); };
         AddHelp();
         AddBehavior();
         LoadSettings();
         App = new AppPage(Window, delegate { return HasChanges; }, ShowMessage);
+    }
+
+    // On a small screen, or with large text, the bar with Save would otherwise be out of sight.
+    internal void FitTo(Size area)
+    {
+        Window.MinWidth = Math.Min(Window.MinWidth, area.Width);
+        Window.MinHeight = Math.Min(Window.MinHeight, area.Height);
+        Window.Width = Math.Min(Window.Width, area.Width);
+        Window.Height = Math.Min(Window.Height, area.Height);
+    }
+
+    // The details of a conversion take less room, and scroll, if the list above them would become too small.
+    void FitDetails()
+    {
+        const double MostDetails = 160, FewestDetails = 72, List = 120, Border = 17;
+        var page = Find<Grid>("conversionsPage");
+        double left = page.ActualHeight - page.RowDefinitions[0].ActualHeight - page.RowDefinitions[1].ActualHeight - List - Border;
+        Find<ScrollViewer>("details").Height = Math.Max(FewestDetails, Math.Min(MostDetails, Math.Floor(left)));
     }
 
     // For the tests
@@ -181,8 +202,8 @@ class SettingsWindow : IConversionEditor
         {
             draft = Settings.Defaults();
             saved = null; // So that the defaults can be saved.
-            Find<TextBlock>("infoText").Text = "The settings file can't be used, so the defaults are shown. Saving replaces the file. "
-                + e.Message.Replace("\n", " \u00B7 ");
+            Find<TextBox>("infoText").Text = e.Message.Replace("\n", " \u00B7 ")
+                + "\nThe settings file can't be used, so the defaults are shown. Saving replaces it.";
             Find<Border>("infoBar").Visibility = Visibility.Visible;
         }
         ShowPages(PageKind.PasteToFile, null);
@@ -298,7 +319,15 @@ class SettingsWindow : IConversionEditor
 
         Find<Button>("openFolder").Click += delegate
         {
-            Process.Start("explorer.exe", "\"" + AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\') + "\"").Dispose();
+            string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            try
+            {
+                Process.Start(new ProcessStartInfo(explorer, "\"" + AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\') + "\"") { UseShellExecute = false }).Dispose();
+            }
+            catch (Win32Exception e)
+            {
+                ShowProblem("The folder could not be opened. " + e.Message);
+            }
         };
         Find<Button>("restoreDefaults").Click += delegate
         {
@@ -841,7 +870,7 @@ class SettingsWindow : IConversionEditor
         Edited();
     }
 
-    // The row follows the mouse while it is dragged, within the conversions of its direction.
+    // The row follows the mouse while it is dragged, within the conversions of its direction. Only dropping it keeps the order.
     void AddDragging()
     {
         conversionList.PreviewMouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
@@ -873,7 +902,11 @@ class SettingsWindow : IConversionEditor
             }
             ConversionRow row = dragRow;
             dragRow = lastTarget = null;
-            DragDrop.DoDragDrop(conversionList, row, DragDropEffects.Move);
+            List<Rule> order = draft.Rules.ToList();
+            if (DragDrop.DoDragDrop(conversionList, row, DragDropEffects.Move) == DragDropEffects.None)
+            {
+                RestoreOrder(order); // Canceled with Escape, or dropped somewhere else
+            }
             conversionList.SelectedItem = row;
         };
         conversionList.DragOver += delegate(object sender, DragEventArgs e)
@@ -897,6 +930,22 @@ class SettingsWindow : IConversionEditor
             e.Handled = true;
         };
         conversionList.Drop += delegate(object sender, DragEventArgs e) { e.Handled = true; };
+    }
+
+    internal void RestoreOrder(List<Rule> order)
+    {
+        if (draft.Rules.SequenceEqual(order))
+        {
+            return;
+        }
+        draft.Rules.Clear();
+        draft.Rules.AddRange(order);
+        List<ConversionRow> rows = conversionRows.OrderBy(delegate(ConversionRow r) { return order.IndexOf(r.Rule); }).ToList();
+        for (int i = 0; i < rows.Count; i++)
+        {
+            conversionRows.Move(conversionRows.IndexOf(rows[i]), i);
+        }
+        Edited();
     }
 
     static T Ancestor<T>(DependencyObject element) where T : DependencyObject
@@ -989,7 +1038,8 @@ class SettingsWindow : IConversionEditor
                 Type = conversion.FileName, Program = program == null ? "Word" : program.Name, Folder = "Documents",
                 Text = conversion.MenuOnly ? "Notes on the plan" : "" // Without text on the clipboard, there is none.
             };
-            example.Text = "Example: " + FileNames.Fill(draft.NameTemplate.Trim(), parts, new HashSet<string>(), new List<string> { conversion.Extension })
+            example.Text = "Example: " + FileNames.Fill(draft.NameTemplate.Trim(), parts, new HashSet<string>(),
+                FileNames.Extensions(new List<ClipboardToFile> { conversion }))
                 + conversion.Extension;
         }
         else
