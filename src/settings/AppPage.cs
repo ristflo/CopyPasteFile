@@ -1,4 +1,4 @@
-// The parts of the page App for updates and the installation. What they change applies at once.
+// The parts of the page App for the menu entry, updates and the installation. What they change applies at once.
 
 using System;
 using System.Diagnostics;
@@ -12,12 +12,16 @@ class AppPage
     readonly Window window;
     readonly Func<bool> hasChanges;
     readonly Action<string> showMessage;
-    readonly CheckBox check, automatic;
+    readonly CheckBox check, automatic, inMenu;
     readonly Button checkNow, install, notes, skip, installHere, remove;
     readonly TextBlock status;
     Release release; // The newer version that is offered, if any
     bool working;
     ProgramState choices; // As they are saved
+    Installation installation; // Null if this copy is not installed, and so has no menu entry
+
+    // After the menu entry was turned on or off
+    internal Action MenuChanged = delegate { };
 
     internal AppPage(Window window, Func<bool> hasChanges, Action<string> showMessage)
     {
@@ -26,6 +30,7 @@ class AppPage
         this.showMessage = showMessage;
         check = Find<CheckBox>("checkForUpdates");
         automatic = Find<CheckBox>("installUpdates");
+        inMenu = Find<CheckBox>("showInMenu");
         checkNow = Find<Button>("checkNow");
         install = Find<Button>("installUpdate");
         notes = Find<Button>("releaseNotes");
@@ -48,10 +53,12 @@ class AppPage
         };
         Find<Button>("projectPage").Click += delegate { Updater.OpenPage(Program.Repository); };
 
+        inMenu.Click += delegate { SwitchMenu(inMenu.IsChecked == true); };
         bool isInstalled = Installation.ForCurrentUser().IsInstalled(Program.ExePath), isBuild = Installation.IsDevBuild(ProgramState.Folder);
         Find<TextBlock>("installation").Text = isInstalled ? "Installed for this user."
             : isBuild ? "This is a build of the source code. Install it with install.ps1."
-            : "Runs from its folder. Installing adds Paste as file to the menu of folders.";
+            : "Runs from its folder. Only an installed copy can add Paste as file to the menu of folders.";
+        if (isInstalled) UseMenu(Installation.ForCurrentUser());
         installHere.Visibility = isInstalled || isBuild ? Visibility.Collapsed : Visibility.Visible;
         remove.Visibility = isBuild ? Visibility.Collapsed : Visibility.Visible;
         remove.Content = isInstalled ? "Uninstall\u2026" : "Delete this copy\u2026";
@@ -69,6 +76,31 @@ class AppPage
         {
             if (!isBuild && Updater.IsDue(ProgramState.Load(ProgramState.Folder), DateTime.UtcNow)) Check(false);
         };
+    }
+
+    // Shows the switch for the menu entry.
+    internal void UseMenu(Installation installed)
+    {
+        installation = installed;
+        inMenu.IsChecked = installation.IsInMenu;
+        Find<StackPanel>("menuSection").Visibility = Visibility.Visible;
+    }
+
+    // Whether the menu entry could be used, but is off
+    internal bool IsMenuOff { get { return installation != null && inMenu.IsChecked != true; } }
+
+    void SwitchMenu(bool on)
+    {
+        try
+        {
+            installation.ShowInMenu(on);
+        }
+        catch (Exception e)
+        {
+            showMessage("The menu could not be changed. " + e.Message);
+        }
+        inMenu.IsChecked = installation.IsInMenu;
+        MenuChanged();
     }
 
     bool MayClose()

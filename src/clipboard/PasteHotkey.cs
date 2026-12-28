@@ -299,7 +299,7 @@ class PasteHotkey : NativeWindow
             if (registered == taken) // Has changed
             {
                 taken = !registered;
-                ShowProblem(taken ? "Ctrl+V does not work in Explorer, because another program has reserved it. Paste as file in the menu still works." : "");
+                ShowProblem(taken ? "Ctrl+V does not work in Explorer, because another program has reserved it. Paste as file in the menu of folders works without Ctrl+V." : "");
             }
         }
         else if (!wanted)

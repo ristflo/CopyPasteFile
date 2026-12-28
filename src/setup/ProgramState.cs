@@ -1,5 +1,5 @@
-// What the program remembers besides the conversions, in a small file next to them: how to handle updates, and
-// whether to run from this folder without asking to be installed.
+// What the program remembers besides the conversions, in a small file next to them: how to handle updates,
+// whether the menu of folders has the entry, and whether to run from this folder without asking to be installed.
 
 using System;
 using System.Collections.Generic;
@@ -13,6 +13,7 @@ class ProgramState
     internal const string FileName = "CopyPasteFile.state.ini";
 
     internal bool CheckForUpdates = true, InstallUpdates, RunFromHere;
+    internal bool? ShowInMenu; // Null if it was never chosen: off, but an entry of an older version stays.
     internal DateTime? LastCheck; // UTC
     internal string SkippedVersion = "";
     internal bool IsUnreadable; // The file exists, but cannot be read at the moment.
@@ -45,6 +46,7 @@ class ProgramState
         string value;
         if (values.TryGetValue("check for updates", out value)) state.CheckForUpdates = value != "no";
         if (values.TryGetValue("install updates", out value)) state.InstallUpdates = value == "yes";
+        if (values.TryGetValue("show in menu", out value) && (value == "yes" || value == "no")) state.ShowInMenu = value == "yes";
         if (values.TryGetValue("run from this folder", out value)) state.RunFromHere = value == "yes";
         if (values.TryGetValue("skipped version", out value)) state.SkippedVersion = value;
         DateTime time;
@@ -114,6 +116,7 @@ class ProgramState
         var text = new StringBuilder("# Written by CopyPasteFile. The conversions are in conversions.ini.\r\n");
         text.AppendLine("check for updates = " + (CheckForUpdates ? "yes" : "no"));
         text.AppendLine("install updates = " + (InstallUpdates ? "yes" : "no"));
+        if (ShowInMenu != null) text.AppendLine("show in menu = " + (ShowInMenu.Value ? "yes" : "no"));
         if (RunFromHere) text.AppendLine("run from this folder = yes");
         if (SkippedVersion != "") text.AppendLine("skipped version = " + SkippedVersion);
         if (LastCheck != null) text.AppendLine("last check = " + LastCheck.Value.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));

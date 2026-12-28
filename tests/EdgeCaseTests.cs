@@ -59,7 +59,7 @@ static class EdgeCaseTests
     // Needs an application, as the other tests of windows do.
     internal static void InWindows()
     {
-        Run(SwitchesOfThePageApp, CanceledDrag, SmallScreen, MistakeInTheSettings);
+        Run(SwitchesOfThePageApp, SwitchOfTheMenu, CanceledDrag, SmallScreen, MistakeInTheSettings);
     }
 
     // ---- Installation and updates ----------------------------------------------------------------------
@@ -527,6 +527,38 @@ static class EdgeCaseTests
     static SettingsWindow NewWindow()
     {
         return new SettingsWindow { ConfirmDiscard = delegate { return true; } };
+    }
+
+    static void SwitchOfTheMenu()
+    {
+        WithRegistry(delegate(RegistryKey root)
+        {
+            var installation = new Installation(root, NewFolder("with menu"), NewFolder("menu of the switch"));
+            SettingsWindow settings = NewWindow();
+            Func<string, string> text = delegate(string name) { return ((System.Windows.Controls.TextBlock)settings.Window.FindName(name)).Text; };
+            var section = (System.Windows.UIElement)settings.Window.FindName("menuSection");
+            settings.ShowBackground(false, false, null);
+            Check(section.Visibility != System.Windows.Visibility.Visible && text("nothingPastes") == "", "no switch for a copy that is not installed");
+
+            settings.App.UseMenu(installation);
+            var box = (System.Windows.Controls.CheckBox)settings.Window.FindName("showInMenu");
+            settings.ShowBackground(false, false, null);
+            Check(section.Visibility == System.Windows.Visibility.Visible && box.IsChecked == false, "the menu entry is off at first");
+            Check(text("nothingPastes") != "" && text("backgroundWarning") != "", "both ways to paste are off");
+            settings.ShowBackground(true, true, null);
+            Check(text("nothingPastes") == "" && text("backgroundWarning") == "", "Ctrl+V is enough");
+            Action click = delegate
+            {
+                box.IsChecked = box.IsChecked != true;
+                box.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            };
+            click();
+            settings.ShowBackground(false, false, null);
+            Check(installation.IsInMenu && text("nothingPastes") == "" && text("backgroundWarning") == "", "the menu entry is enough");
+            click();
+            Check(!installation.IsInMenu && box.IsChecked == false && ProgramState.Load(installation.Folder).ShowInMenu == false, "the menu entry is off again");
+            settings.Window.Close();
+        });
     }
 
     static void SwitchesOfThePageApp()

@@ -1,6 +1,6 @@
 # CopyPasteFile
 
-CopyPasteFile adds **Paste as file** to the menu you get when you right-click a folder in Windows Explorer, an empty area in a folder, or the desktop. It saves what is on the clipboard as a new file there, for example `Rhino <date> <time>.3dm`, and selects the file with its name ready to be edited. You can choose how new files are named.
+CopyPasteFile saves what you copied as a new file: press Ctrl+V in a folder in Windows Explorer or on the desktop. The file is named, for example, `Rhino <date> <time>.3dm` and selected with its name ready to be edited. You can choose how new files are named. If you like, it also adds **Paste as file** to the menu of folders.
 
 | Copied | File |
 |---|---|
@@ -30,10 +30,8 @@ Download `CopyPasteFile-<version>-win-portable.zip` from the [releases](https://
 
 On the first start CopyPasteFile asks how to run:
 
-- **Install (recommended)** copies the program and its documents to `%LOCALAPPDATA%\Programs\CopyPasteFile`, adds **Paste as file** to the menu of folders, a Start-menu entry and an entry in Windows Settings > Apps > Installed apps, and needs no administrator rights. It then offers to delete the copy you started, and opens the settings. If the box about Ctrl+V is ticked, the background program starts now and at every sign-in. Installing over an older version keeps its settings. If the installation fails, the previous version is put back.
-- **Run from this folder** is remembered. The menu entry is not added then, but the background program can be turned on. **Install for this user** on the page App of the settings installs it later.
-
-With the default Windows 11 menu, **Paste as file** is under **Show more options** (or Shift+F10).
+- **Install (recommended)** copies the program and its documents to `%LOCALAPPDATA%\Programs\CopyPasteFile`, adds a Start-menu entry and an entry in Windows Settings > Apps > Installed apps, and needs no administrator rights. It then offers to delete the copy you started, and opens the settings. If the box about Ctrl+V is ticked, the background program starts now and at every sign-in. Installing over an older version keeps its settings. If the installation fails, the previous version is put back.
+- **Run from this folder** is remembered. The background program can be turned on then, but not the menu entry **Paste as file**. **Install for this user** on the page App of the settings installs it later.
 
 ### Update
 
@@ -61,13 +59,23 @@ powershell -ExecutionPolicy Bypass -File .\tools\make-portable.ps1
 
 `build.ps1` compiles `build\CopyPasteFile.exe`. The tests leave the clipboard, the installed program and its settings alone. `tools\make-portable.ps1` runs the tests and packs the program with this README and the license into `dist\CopyPasteFile-<version>-win-portable.zip`. Next to it, it writes `<zip>.sha256`. A release needs both files: the program installs no update without the checksum.
 
-`install.ps1` builds the program and installs it for the current user. Add `-CtrlV` to turn on the background program, or `-Uninstall` to uninstall.
+`install.ps1` builds the program and installs it for the current user. Add `-CtrlV` to turn on the background program, or `-Uninstall` to uninstall. Without `-CtrlV`, a first installation turns on neither Ctrl+V nor the menu entry; choose in the settings, under **App**.
 
 ## Use
 
-### Paste as file
+### Paste with Ctrl+V
 
-Right-click an empty area in a folder or on the desktop and choose **Paste as file**. Or right-click a folder itself: the file is then saved in it, and the folder opens to show the new file.
+Copy something, open a folder in Explorer or go to the desktop, and press Ctrl+V. This needs the background program, which you can turn on when you install, or on the page **App** of the settings.
+
+The program takes over Ctrl+V only while Explorer or the desktop is active and the clipboard holds something it can save, but no files. If it holds text, as after copying in Word, Excel or a browser, the list of files must also have the keyboard focus: click a file or an empty area first. Copying files, and pasting text into a rename box, the address bar or the search box, work as usual.
+
+### Paste as file in the menu
+
+This entry is off at first. Turn it on in the settings of the installed program: **Show "Paste as file" in the menu of folders** on the page **App**. It works without the background program. If you update from a version before 1.14, which always had the entry, it stays until you turn it off.
+
+Right-click an empty area in a folder or on the desktop and choose **Paste as file**. Or right-click a folder itself: the file is then saved in it, and the folder opens to show the new file. With the default Windows 11 menu, the entry is under **Show more options** (or Shift+F10).
+
+### Choose the format
 
 If the copied data can be saved in several formats, the file is first saved in the first one, and a small popup below the file name shows all of them. There are two ways to choose another:
 
@@ -94,12 +102,6 @@ New files are called `<type> <date> <time>`, for example `Image 2026-12-31 23-59
 For example, `{date:yyMMdd} {text}` gives `261231 Meeting notes.md`, and `{folder} {n:000}` gives `Site 001.png`, `Site 002.png` and so on. The date and the time take the [custom formats of .NET](https://learn.microsoft.com/dotnet/standard/base-types/custom-date-and-time-format-strings), and `{n}` zeros for its length.
 
 A part that is not known, such as the text of a copied picture, is left out together with the separator before it. Characters that a file name can't contain become spaces. If nothing is left, the default name is used. A name that is too long for Windows is cut off at the end. If a file with the same name and type exists, the new one gets a number, such as `(2)`.
-
-### Paste with Ctrl+V
-
-The background program also pastes with Ctrl+V in Explorer and on the desktop. Turn it on when you install, or on the page **App** of the settings.
-
-The program takes over Ctrl+V only while Explorer or the desktop is active and the clipboard holds something it can save, but no files. If it holds text, as after copying in Word, Excel or a browser, the list of files must also have the keyboard focus: click a file or an empty area first. Copying files, and pasting text into a rename box, the address bar or the search box, work as usual.
 
 ### Paste files into other programs
 
@@ -147,7 +149,7 @@ Open **CopyPasteFile** from the Start menu, or click the icon in the notificatio
   - **Find similar…** looks for the same file in neighboring folders, the Start menu, the registered programs and the running ones, and for other programs of the same product. You choose which of them to add. After adding programs, it is offered by itself if files with the same name are found.
   - An executable stands for one file or, with **In any folder**, for every file with its name. It can be limited to a main version. Programs that move to a new folder with each update are added for any folder.
 - **Add program** below the sidebar lets you choose a program that is running, or its file with **Browse…**. The buttons beside its name duplicate or delete it.
-- **App** turns the background program on or off, and has the updates, the installation and the settings file. What you change there applies at once, without saving, except for **Restore defaults**. It also shows the last problem, such as a copied file that could not be converted.
+- **App** turns the menu entry **Paste as file** and the background program on or off, and has the updates, the installation and the settings file. What you change there applies at once, without saving, except for **Restore defaults**. It also shows the last problem, such as a copied file that could not be converted.
 - **About** shows the version, the license and a link to the project page.
 
 The sidebar lists only the programs that Windows finds on this computer. The others stay in the settings; the link above **Add program** shows them.
@@ -277,13 +279,13 @@ The conversions to .json, .patch, .kicad_pcb, .gh, .ghx and .url have no clipboa
 | Updates and the choice to run from a folder | `CopyPasteFile.state.ini` next to the program |
 | Updates | `updates\` next to the program, only while an update is installed |
 | Installed program | `%LOCALAPPDATA%\Programs\CopyPasteFile`, with `CopyPasteFile.lnk` in the Start menu |
-| Registry | under `HKCU\Software`: `Classes\Directory\Background\shell\CopyPasteFile` and `Classes\Directory\shell\CopyPasteFile` (the menu entries), and under `Microsoft\Windows\CurrentVersion`: `Uninstall\CopyPasteFile` and, if the background program is on, the value `CopyPasteFile` in `Run` |
+| Registry | under `HKCU\Software`: `Classes\Directory\Background\shell\CopyPasteFile` and `Classes\Directory\shell\CopyPasteFile` (the menu entries, if they are turned on), and under `Microsoft\Windows\CurrentVersion`: `Uninstall\CopyPasteFile` and, if the background program is on, the value `CopyPasteFile` in `Run` |
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| **Paste as file** is missing | In Windows 11, look under **Show more options**. The entry exists only if CopyPasteFile is installed. |
+| **Paste as file** is missing in the menu | Turn it on in the settings, on the page App. Only an installed copy has that switch. In Windows 11, look under **Show more options**. |
 | Ctrl+V does nothing in Explorer | Check that the background program is on, on the page App. If you copied text or cells, click a file or an empty area in the folder first. If another program has reserved Ctrl+V, the page App says so. |
 | A copied file is not pasted into a program | The page App names the last file that could not be converted and the likely reason. Otherwise, check on the program's page that the conversion is ticked. |
 | Illustrator copies the wrong format | Illustrator decides what it copies: see **Preferences > Clipboard Handling**, where PDF and **Include SVG Code** can be turned on. |

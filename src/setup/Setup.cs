@@ -18,8 +18,8 @@ static class Setup
         }
         bool background = true;
         int choice = Question.Choose(IntPtr.Zero, "Install CopyPasteFile for this user?",
-            "Installing copies it to your own programs folder, adds Paste as file to the menu of folders and needs no administrator rights. "
-                + "Settings of an installed version are kept.\n\nIf you run it from this folder, you can turn on pasting with Ctrl+V later in the settings, under App.",
+            "Installing copies it to your own programs folder, adds it to the Start menu and needs no administrator rights. "
+                + "Settings of an installed version are kept.\n\nYou can change later how to paste, in the settings under App: with Ctrl+V or, once it is installed, with an entry in the menu of folders.",
             new[] { "Install (recommended)", "Run from this folder" }, 0, Background, ref background);
         if (choice == 0)
         {

@@ -238,6 +238,9 @@ static class SetupTests
                 string installed = installation.InstalledExe;
                 Check(installation.IsInstalled(installed) && Directory.GetFiles(target).Length == 4, "installed files");
                 Check(File.Exists(installation.Shortcut) && Directory.GetFiles(menu).Length == 1, "Start menu entry");
+                Check(!installation.IsInMenu, "no menu entry at first");
+                installation.ShowInMenu(true);
+                Check(installation.IsInMenu, "menu entry turned on");
                 using (RegistryKey command = root.OpenSubKey(Installation.MenuKey + @"\command"))
                 {
                     Check((string)command.GetValue("") == "\"" + installed + "\" \"%V\\.\"", "menu command");
@@ -259,6 +262,26 @@ static class SetupTests
                 File.WriteAllText(Path.Combine(target, Settings.FileName), "theirs");
                 using (new FileStream(installed, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) installation.Install(exe);
                 Check(File.ReadAllText(installed) == "2" && File.ReadAllText(Path.Combine(target, Settings.FileName)) == "theirs", "update keeps the settings");
+
+                Check(installation.IsInMenu, "update keeps the menu entry");
+                installation.ShowInMenu(false);
+                Check(root.OpenSubKey(Installation.MenuKey) == null && root.OpenSubKey(Installation.FolderMenuKey) == null && root.OpenSubKey(Installation.AppKey) != null, "menu entry turned off");
+                installation.Install(exe);
+                Check(!installation.IsInMenu, "update does not bring the menu entry back");
+                installation.ShowInMenu(true);
+                File.Delete(Path.Combine(target, ProgramState.FileName)); // As in versions before 1.14, which did not store it
+                root.DeleteSubKeyTree(Installation.FolderMenuKey);
+                installation.Register();
+                Check(root.OpenSubKey(Installation.MenuKey) != null && root.OpenSubKey(Installation.FolderMenuKey) != null, "an older version's menu entry stays");
+                installation.ShowInMenu(false);
+                string state = Path.Combine(target, ProgramState.FileName);
+                using (new FileStream(state, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    RegressionTests.Throws<IOException>(delegate { installation.ShowInMenu(true); }, "choice that can't be saved");
+                    installation.Register();
+                    Check(!installation.IsInMenu, "the menu stays as it is if the choice can't be saved or read");
+                }
+                installation.ShowInMenu(true);
 
                 BackgroundProgram.SetStartup(root, installed, true);
                 installation.Unregister(exe); // Another copy

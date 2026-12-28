@@ -26,7 +26,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright \u00A9 2026 ristflo")]
 // Major.minor.patch: raise the patch number for fixes, the minor one for new features and the major one for changes
 // that break settings or habits. app.manifest repeats it, and the tag of a release is v<version>.
-[assembly: AssemblyVersion("1.13.0")]
+[assembly: AssemblyVersion("1.14.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")] // Otherwise .NET imitates older versions.
 
 static class Program
@@ -58,7 +58,8 @@ static class Program
                 if (args.Length == 3 && args[1] == "installed")
                 {
                     Updater.WaitForExit(args[2]); // Its settings window may still be open.
-                    return SettingsWindow.Run("Installed. Right-click a folder, or an empty area in one, and choose Paste as file. In Windows 11, it is under Show more options.");
+                    return SettingsWindow.Run(BackgroundProgram.StartsAtSignIn ? "Installed. Copy something, open a folder and press Ctrl+V."
+                        : "Installed. Choose under App how to paste.");
                 }
                 return SettingsWindow.Run();
             case "/install":

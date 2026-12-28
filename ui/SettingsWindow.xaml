@@ -405,17 +405,29 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- App: the background program, updates and the installation, which change at once, and the settings file -->
+                <!-- App: the menu entry, the background program, updates and the installation, which change at once, and the settings file -->
                 <ScrollViewer x:Name="appPage" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
                     <StackPanel Margin="0,0,8,0">
                         <TextBlock Text="App" Style="{StaticResource PageTitle}"/>
+                        <TextBlock x:Name="nothingPastes" Style="{StaticResource Warn}" Margin="0,4,0,0" Text=""
+                                   AutomationProperties.LiveSetting="Polite"/>
+
+                        <!-- Only for the installed copy -->
+                        <StackPanel x:Name="menuSection" Visibility="Collapsed">
+                            <TextBlock Text="Menu of folders" Style="{StaticResource SectionHeading}"/>
+                            <CheckBox x:Name="showInMenu">
+                                <TextBlock Text="Show &quot;Paste as file&quot; in the menu of folders" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,4"
+                                       Text="Also in empty areas of a folder and on the desktop. In Windows 11, it is under Show more options. This switch takes effect at once."/>
+                        </StackPanel>
 
                         <TextBlock Text="Background program" Style="{StaticResource SectionHeading}"/>
                         <CheckBox x:Name="backgroundOn">
                             <TextBlock Text="Paste with Ctrl+V, and paste copied files into other programs" TextWrapping="Wrap"/>
                         </CheckBox>
                         <TextBlock Style="{StaticResource Hint}" Margin="24,2,0,0"
-                                   Text="Runs in the notification area and starts when you sign in. This switch takes effect at once. Paste as file in the menu also works without it."/>
+                                   Text="Runs in the notification area and starts when you sign in. This switch takes effect at once."/>
                         <TextBlock x:Name="backgroundStatus" Style="{StaticResource Warn}" Margin="24,8,0,0" Text=""
                                    AutomationProperties.LiveSetting="Polite"/>
                         <TextBlock x:Name="lastProblem" Style="{StaticResource Warn}" Margin="24,8,0,0" Text=""/>

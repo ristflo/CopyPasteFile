@@ -224,12 +224,60 @@ class Installation
         }
     }
 
-    // The menu entries, the entry in the Start menu and the one under Installed apps
+    // Whether "Paste as file" is in the menu of folders
+    internal bool IsInMenu
+    {
+        get
+        {
+            foreach (string key in new[] { MenuKey, FolderMenuKey })
+            {
+                using (RegistryKey menu = root.OpenSubKey(key))
+                {
+                    if (menu != null) return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    // Remembers the choice, so that updates keep it. If the entries can't be changed, the choice stays as it was, too.
+    internal void ShowInMenu(bool on)
+    {
+        bool? before = null;
+        ProgramState.Change(Folder, delegate(ProgramState s)
+        {
+            before = s.ShowInMenu;
+            s.ShowInMenu = on;
+        });
+        try
+        {
+            UpdateMenu(on);
+        }
+        catch
+        {
+            ProgramState.Change(Folder, delegate(ProgramState s) { s.ShowInMenu = before; });
+            throw;
+        }
+    }
+
+    void UpdateMenu(bool on)
+    {
+        if (on)
+        {
+            RegisterMenu(MenuKey, "");
+            RegisterMenu(FolderMenuKey, "/into ");
+        }
+        else
+        {
+            RemoveMenu(InstalledExe);
+        }
+    }
+
+    // The menu entries if they are wanted, the entry in the Start menu and the one under Installed apps
     internal void Register()
     {
         string exe = InstalledExe;
-        RegisterMenu(MenuKey, "");
-        RegisterMenu(FolderMenuKey, "/into ");
+        UpdateMenu(ProgramState.Load(Folder).ShowInMenu ?? IsInMenu);
         using (RegistryKey app = root.CreateSubKey(AppKey))
         {
             app.SetValue("DisplayName", Program.Name);
@@ -269,6 +317,17 @@ class Installation
     internal void Unregister(string exe)
     {
         BackgroundProgram.SetStartup(root, exe, false);
+        RemoveMenu(exe);
+        if (IsInstalled(exe))
+        {
+            root.DeleteSubKeyTree(AppKey, false);
+            File.Delete(Shortcut);
+            File.Delete(Path.Combine(startMenu, "CopyPasteFile settings.lnk"));
+        }
+    }
+
+    void RemoveMenu(string exe)
+    {
         foreach (string key in new[] { MenuKey, FolderMenuKey })
         {
             using (RegistryKey command = root.OpenSubKey(key + @"\command"))
@@ -279,12 +338,6 @@ class Installation
                     root.DeleteSubKeyTree(key, false);
                 }
             }
-        }
-        if (IsInstalled(exe))
-        {
-            root.DeleteSubKeyTree(AppKey, false);
-            File.Delete(Shortcut);
-            File.Delete(Path.Combine(startMenu, "CopyPasteFile settings.lnk"));
         }
     }
 

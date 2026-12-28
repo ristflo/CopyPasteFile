@@ -31,5 +31,11 @@ if ($Uninstall) {
 $argument = if ($CtrlV) { '/install-hotkey' } else { '/install' }
 if ((Invoke-CopyPasteFile (Join-Path $PSScriptRoot 'build\CopyPasteFile.exe') $argument) -ne 0) { throw 'CopyPasteFile was not installed.' }
 
-Write-Host 'Installed. Right-click a folder in Explorer, or an empty area in one, and choose "Paste as file".'
-Write-Host 'The settings are in the Start menu under "CopyPasteFile".'
+Write-Host 'Installed.'
+if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name CopyPasteFile -ErrorAction SilentlyContinue) {
+    Write-Host 'Press Ctrl+V in a folder to save what you copied as a file.'
+}
+if (Test-Path 'HKCU:\Software\Classes\Directory\shell\CopyPasteFile') {
+    Write-Host 'Right-click a folder, or an empty area in one, and choose "Paste as file".'
+}
+Write-Host 'The settings are in the Start menu under "CopyPasteFile". Their page App turns Ctrl+V and the menu entry on or off.'

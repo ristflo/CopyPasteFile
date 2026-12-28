@@ -164,7 +164,7 @@ class SettingsWindow : IConversionEditor
         AddHelp();
         AddBehavior();
         LoadSettings();
-        App = new AppPage(Window, delegate { return HasChanges; }, ShowMessage);
+        App = new AppPage(Window, delegate { return HasChanges; }, ShowMessage) { MenuChanged = RefreshBackground };
     }
 
     // On a small screen, or with large text, the bar with Save would otherwise be out of sight.
@@ -479,8 +479,12 @@ class SettingsWindow : IConversionEditor
             : !running && atSignIn ? "It was closed, and starts again when you sign in." : "");
         SetText("lastProblem", current == null || current.Problem == "" ? "" : "Last problem:  " + current.Problem);
 
+        bool nothingPastes = !running && !starting && App.IsMenuOff;
+        SetText("nothingPastes", nothingPastes ? "Nothing can be pasted as a file now. Turn on the menu entry or Ctrl+V." : "");
+
         bool fromFile = SelectedPage != null && SelectedPage.Kind == PageKind.CopyFromFile;
-        SetText("backgroundWarning", !fromFile || starting ? "" : paused ? "The background program is paused, so these conversions do nothing now. Resume it from its icon in the notification area."
+        SetText("backgroundWarning", !fromFile ? (nothingPastes ? "Nothing can be pasted as a file now. Turn on Ctrl+V or the menu entry under App." : "")
+            : starting ? "" : paused ? "The background program is paused, so these conversions do nothing now. Resume it from its icon in the notification area."
             : running ? "" : "These conversions need the background program, which is not running. Turn it on under App.");
     }
 
@@ -700,7 +704,7 @@ class SettingsWindow : IConversionEditor
     {
         Find<TextBlock>("conversionsTitle").Text = PageRow.TitleOf(toFile);
         Find<TextBlock>("conversionsHint").Text = toFile
-            ? "Paste as file saves what you copied, in the first format below that fits. Drag a row, or press Alt+Up or Alt+Down, to change the order."
+            ? "What you copied is saved in the first format below that fits. Drag a row, or press Alt+Up or Alt+Down, to change the order."
             : "Copy a file in Explorer and paste its contents into a program. The file stays on the clipboard, too.";
         Find<TextBlock>("programColumn").Text = toFile ? "Copied in" : "Pasted in";
         AutomationProperties.SetName(conversionList, PageRow.TitleOf(toFile));
@@ -1163,7 +1167,7 @@ class SettingsWindow : IConversionEditor
                     ? (section.From ? "More formats for saving what is copied in " + name : "More files that can be saved in " + name)
                     : (section.From ? "More files copied in " + name + ", for other programs" : "More files that can be pasted in " + name))
                 : section.ToFile
-                ? (section.From ? PageRow.TitleOf(true) + ": copied in " + name : "Files saved in " + name + " with Paste as file")
+                ? (section.From ? PageRow.TitleOf(true) + ": copied in " + name : "Files saved in " + name)
                 : (section.From ? "Files copied in " + name + ", pasted into other programs" : PageRow.TitleOf(false) + ": pasted in " + name);
             section.Update();
         }
@@ -1592,6 +1596,7 @@ class SettingsWindow : IConversionEditor
     void AddHelp()
     {
         SetHelp("backgroundOn", "Turns the background program on or off, now and at every sign-in.");
+        SetHelp("showInMenu", "Shows or hides Paste as file when you right-click a folder, an empty area in one, or the desktop.");
         SetHelp("checkForUpdates", "Asks GitHub once a day whether there is a new version, while the background program runs or when this window opens. Nothing about you is sent.");
         SetHelp("installUpdates", "Installs a new version without asking, once these settings are closed and nothing is being pasted.");
         SetHelp("installUpdate", "Downloads the new version, checks it and restarts CopyPasteFile. Your settings are kept.");
@@ -1599,7 +1604,7 @@ class SettingsWindow : IConversionEditor
         SetHelp("uninstall", "Removes CopyPasteFile. It asks first, and whether to delete your settings, too.");
         SetHelp("showMissing", "Shows or hides the programs of the settings that Windows doesn't find on this computer. They stay in the settings.");
         SetHelp("pageList", "Paste to file and Copy from file show the conversions of each direction, the page of a program what happens with it.");
-        SetHelp("appPages", "App has the background program, the updates, the installation and the settings file. About has the version and the license.");
+        SetHelp("appPages", "App has the menu entry, the background program, the updates, the installation and the settings file. About has the version and the license.");
         SetHelp("addProgram", "Choose a program that is running, or its file. Its page then shows what is possible with it.");
         SetHelp("duplicateProgram", "Adds a copy, for example for another version of the same program.");
         SetHelp("deleteProgram", "Deletes the program and removes it from the conversions.");
